@@ -16,6 +16,7 @@ import { MainTabScreenProps } from '../navigation/types';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 import { ApiSession } from '../services/api';
+import { syncSessionReminders } from '../services/notifications';
 
 type Props = MainTabScreenProps<'MySessions'>;
 type TabSegment = 'active' | 'history';
@@ -405,6 +406,17 @@ export default function MySessionsScreen({ navigation }: Props) {
 
       setActiveSessions(activeList);
       setHistorySessions(historyList);
+
+      syncSessionReminders(
+        activeList.map((s) => ({
+          sessionId: s.id,
+          title: s.title,
+          venueName: s.venues?.name || s.custom_location || 'Venue Mabar',
+          startTime: s.start_time
+        }))
+      ).catch((err) => {
+        console.warn('[MySessionsScreen] Auto-reminder sync skipped:', err);
+      });
     } catch (err: any) {
       console.warn('[MySessionsScreen] Error in loadMySessions:', err?.message || err);
     } finally {

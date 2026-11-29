@@ -20,6 +20,10 @@ import PlayerCard from '../components/PlayerCard';
 import LobbyHeroHeader from '../components/LobbyHeroHeader';
 import { api, ApiSession } from '../services/api';
 import type { ApiReviewTarget, SubmitReviewItem } from '../services/api';
+import {
+  cancelSessionReminder,
+  scheduleSessionReminder
+} from '../services/notifications';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 
@@ -585,6 +589,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
         setIsLeaving(true);
         try {
           const res = await api.leaveSession(currentSession.id, user.id);
+          await cancelSessionReminder(currentSession.id);
           showAlert(
             'success',
             'Slot Berhasil Dibatalkan',
@@ -621,6 +626,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
         setIsCancellingSession(true);
         try {
           await api.updateSessionStatus(currentSession.id, user.id, 'CANCELLED');
+          await cancelSessionReminder(currentSession.id);
           showAlert(
             'success',
             'Sesi Berhasil Dibatalkan',
@@ -681,6 +687,34 @@ export default function LobbyScreen({ route, navigation }: Props) {
       }
     });
   };
+
+  // Auto-schedule local reminders (H-1 & 2h before kickoff) when user is joined in an active session
+  useEffect(() => {
+    if (
+      !currentSession?.id ||
+      !isEffectivelyJoined ||
+      currentSession.status === 'COMPLETED' ||
+      currentSession.status === 'CANCELLED'
+    ) {
+      return;
+    }
+
+    scheduleSessionReminder({
+      sessionId: currentSession.id,
+      title: currentSession.title,
+      venueName: venueTitle,
+      startTime: currentSession.start_time
+    }).catch((err) => {
+      console.warn('[LobbyScreen] Auto-reminder skipped:', err);
+    });
+  }, [
+    currentSession?.id,
+    currentSession?.title,
+    currentSession?.start_time,
+    currentSession?.status,
+    isEffectivelyJoined,
+    venueTitle
+  ]);
 
   // 4. Action: Bagikan Tautan Undangan
   const handleShareInvite = async () => {

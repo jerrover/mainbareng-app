@@ -320,6 +320,9 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const [customVenueName, setCustomVenueName] = useState('');
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
   const [selectedTime, setSelectedTime] = useState('19:00');
+  const [customHour, setCustomHour] = useState('19');
+  const [customMinute, setCustomMinute] = useState('00');
+  const [timeFieldFocused, setTimeFieldFocused] = useState<'hour' | 'minute' | null>(null);
   const [durationHours, setDurationHours] = useState(2);
   const [totalCost, setTotalCost] = useState('200000');
 
@@ -344,19 +347,27 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const dayOptions = useMemo(() => getDayOptions(), []);
   const activeSportConfig = SPORT_CONFIGS[sport];
 
+  const syncTimeSelection = (timeStr: string) => {
+    const [h = '19', m = '00'] = timeStr.split(':');
+    setSelectedTime(timeStr);
+    setCustomHour(h.padStart(2, '0'));
+    setCustomMinute(m.padStart(2, '0'));
+  };
+
   // Auto-advance selectedTime if Hari Ini and selectedTime is already past
   useEffect(() => {
     if (selectedDayOffset === 0 && isTimeSlotPast(selectedTime, 0)) {
       const nextAvailable = TIME_SLOTS.find((t) => !isTimeSlotPast(t, 0));
       if (nextAvailable) {
-        setSelectedTime(nextAvailable);
+        syncTimeSelection(nextAvailable);
       } else {
         // All slots today have passed -> default to Besok 19:00
         setSelectedDayOffset(1);
-        setSelectedTime('19:00');
+        syncTimeSelection('19:00');
       }
     }
-  }, [selectedDayOffset, selectedTime]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedDayOffset]);
 
   // Load venues on mount / preselected route param
   const fetchVenues = async (isMountedCheck?: () => boolean) => {
@@ -534,6 +545,29 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       }
       if (!isCustomVenue && !selectedVenueId) {
         showAlert('warning', 'Pilih Venue', 'Pilih lapangan rekanan atau gunakan lokasi kustom.');
+        return;
+      }
+      const hNum = parseInt(customHour || '0', 10);
+      const mNum = parseInt(customMinute || '0', 10);
+      if (
+        customHour.trim() === '' ||
+        customMinute.trim() === '' ||
+        Number.isNaN(hNum) ||
+        Number.isNaN(mNum) ||
+        hNum < 0 ||
+        hNum > 23 ||
+        mNum < 0 ||
+        mNum > 59
+      ) {
+        showAlert('warning', 'Format Jam Tidak Valid', 'Masukkan jam antara 00–23 dan menit antara 00–59.');
+        return;
+      }
+      const normalizedTime = `${hNum.toString().padStart(2, '0')}:${mNum.toString().padStart(2, '0')}`;
+      if (normalizedTime !== selectedTime) {
+        syncTimeSelection(normalizedTime);
+      }
+      if (selectedDayOffset === 0 && isTimeSlotPast(normalizedTime, 0)) {
+        showAlert('warning', 'Jam Sudah Lewat', 'Pilih atau ketik jam kickoff yang belum lewat untuk hari ini.');
         return;
       }
       setStep(3);
@@ -1206,7 +1240,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                       ]}
                       activeOpacity={0.8}
                       disabled={isPast}
-                      onPress={() => setSelectedTime(t)}
+                      onPress={() => syncTimeSelection(t)}
                     >
                       <Text
                         style={[
@@ -1221,6 +1255,78 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                   );
                 })}
               </View>
+
+              {/* Custom Time Input (HH : MM) */}
+              <View style={styles.customTimeRow}>
+                <Text style={styles.customTimeLabel}>Jam Lainnya</Text>
+                <View style={styles.customTimeInputs}>
+                  <TextInput
+                    style={[
+                      styles.customTimeBox,
+                      timeFieldFocused === 'hour' && styles.customTimeBoxFocused
+                    ]}
+                    value={customHour}
+                    onChangeText={(val) => {
+                      const digits = val.replace(/[^0-9]/g, '').slice(0, 2);
+                      setCustomHour(digits);
+                      const h = parseInt(digits, 10);
+                      const m = parseInt(customMinute || '0', 10);
+                      if (!Number.isNaN(h) && h >= 0 && h <= 23 && !Number.isNaN(m) && m >= 0 && m <= 59) {
+                        setSelectedTime(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
+                      }
+                    }}
+                    onFocus={() => setTimeFieldFocused('hour')}
+                    onBlur={() => {
+                      setTimeFieldFocused(null);
+                      const h = Math.min(23, Math.max(0, parseInt(customHour || '0', 10) || 0));
+                      const m = Math.min(59, Math.max(0, parseInt(customMinute || '0', 10) || 0));
+                      syncTimeSelection(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={2}
+                    placeholder="19"
+                    placeholderTextColor={THEME.colors.textMuted}
+                    selectTextOnFocus
+                    accessibilityLabel="Jam kickoff custom"
+                  />
+                  <Text style={styles.customTimeColon}>:</Text>
+                  <TextInput
+                    style={[
+                      styles.customTimeBox,
+                      timeFieldFocused === 'minute' && styles.customTimeBoxFocused
+                    ]}
+                    value={customMinute}
+                    onChangeText={(val) => {
+                      const digits = val.replace(/[^0-9]/g, '').slice(0, 2);
+                      setCustomMinute(digits);
+                      const h = parseInt(customHour || '0', 10);
+                      const m = parseInt(digits, 10);
+                      if (!Number.isNaN(h) && h >= 0 && h <= 23 && !Number.isNaN(m) && m >= 0 && m <= 59) {
+                        setSelectedTime(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
+                      }
+                    }}
+                    onFocus={() => setTimeFieldFocused('minute')}
+                    onBlur={() => {
+                      setTimeFieldFocused(null);
+                      const h = Math.min(23, Math.max(0, parseInt(customHour || '0', 10) || 0));
+                      const m = Math.min(59, Math.max(0, parseInt(customMinute || '0', 10) || 0));
+                      syncTimeSelection(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={2}
+                    placeholder="00"
+                    placeholderTextColor={THEME.colors.textMuted}
+                    selectTextOnFocus
+                    accessibilityLabel="Menit kickoff custom"
+                  />
+                  <Text style={styles.customTimeWib}>WIB</Text>
+                </View>
+              </View>
+              {selectedDayOffset === 0 && isTimeSlotPast(selectedTime, 0) && (
+                <Text style={styles.customTimeWarning}>
+                  Jam {selectedTime} WIB sudah lewat untuk hari ini.
+                </Text>
+              )}
             </View>
 
             {/* Durasi & Total Biaya */}
@@ -2097,6 +2203,67 @@ const styles = StyleSheet.create({
   },
   quickChipDisabled: {
     opacity: 0.3
+  },
+  customTimeRow: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10
+  },
+  customTimeLabel: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 12.5,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  customTimeInputs: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6
+  },
+  customTimeBox: {
+    width: 44,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: '#141720',
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    color: THEME.colors.text,
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 14,
+    textAlign: 'center',
+    paddingVertical: 0,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
+  },
+  customTimeBoxFocused: {
+    borderColor: THEME.colors.primary
+  },
+  customTimeColon: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 15,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  customTimeWib: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 11,
+    color: THEME.colors.textMuted,
+    marginLeft: 2,
+    includeFontPadding: false
+  },
+  customTimeWarning: {
+    marginTop: 6,
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 11.5,
+    color: THEME.colors.warning,
+    includeFontPadding: false
   },
   quickChipText: {
     fontFamily: THEME.typography.fonts.semiBold,
