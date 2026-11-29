@@ -24,6 +24,12 @@ import BentoCard from '../components/BentoCard';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { api, ApiVenue } from '../services/api';
 import { supabase } from '../services/supabase';
+import {
+  calculateDistanceKm,
+  formatDistance,
+  requestUserLocation,
+  UserCoordinates
+} from '../services/location';
 
 type Props = BottomTabScreenProps<MainTabParamList, 'Venues'>;
 
@@ -126,12 +132,20 @@ export default function VenuesScreen({ navigation }: Props) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [facilityDetails, setFacilityDetails] = useState<{ venue: string; items: string[] } | null>(null);
+  const [userLocation, setUserLocation] = useState<UserCoordinates | null>(null);
+  const [nearbyVenues, setNearbyVenues] = useState<ApiVenue[]>([]);
+  const [sortByNearest, setSortByNearest] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+  const [isLoadingNearby, setIsLoadingNearby] = useState(false);
 
   const [alertConfig, setAlertConfig] = useState<{
     visible: boolean;
     type: AlertType;
     title: string;
     message: string;
+    primaryButtonText?: string;
+    onPrimaryPress?: () => void;
+    secondaryButtonText?: string;
   }>({
     visible: false,
     type: 'info',
@@ -139,8 +153,25 @@ export default function VenuesScreen({ navigation }: Props) {
     message: ''
   });
 
-  const showAlert = (type: AlertType, title: string, message: string) => {
-    setAlertConfig({ visible: true, type, title, message });
+  const showAlert = (
+    type: AlertType,
+    title: string,
+    message: string,
+    options?: {
+      primaryButtonText?: string;
+      onPrimaryPress?: () => void;
+      secondaryButtonText?: string;
+    }
+  ) => {
+    setAlertConfig({
+      visible: true,
+      type,
+      title,
+      message,
+      primaryButtonText: options?.primaryButtonText,
+      onPrimaryPress: options?.onPrimaryPress,
+      secondaryButtonText: options?.secondaryButtonText
+    });
   };
 
   const closeAlert = () => {
@@ -204,9 +235,32 @@ export default function VenuesScreen({ navigation }: Props) {
     };
   }, [fetchVenues]);
 
-  // Filtering data
+  const combinedVenues = useMemo(() => {
+    if (!sortByNearest || nearbyVenues.length === 0) return venues;
+    const existingNames = new Set(venues.map((v) => v.name.trim().toLowerCase()));
+    const uniqueNearby = nearbyVenues.filter(
+      (nv) => !existingNames.has(nv.name.trim().toLowerCase())
+    );
+    return [...venues, ...uniqueNearby];
+  }, [venues, nearbyVenues, sortByNearest]);
+
+  const distanceById = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!userLocation) return map;
+    for (const v of combinedVenues) {
+      if (typeof v.latitude === 'number' && typeof v.longitude === 'number') {
+        map.set(
+          v.id,
+          calculateDistanceKm(userLocation.latitude, userLocation.longitude, v.latitude, v.longitude)
+        );
+      }
+    }
+    return map;
+  }, [combinedVenues, userLocation]);
+
+  // Filtering & optional distance sorting
   const filteredVenues = useMemo(() => {
-    return venues.filter((v) => {
+    const filtered = combinedVenues.filter((v) => {
       // Filter kategori olahraga
       const acts = v.supported_activities?.map((a) => a.toLowerCase()) || [];
       const matchesFilter =
@@ -225,7 +279,72 @@ export default function VenuesScreen({ navigation }: Props) {
 
       return matchesFilter && matchesSearch;
     });
-  }, [venues, selectedFilter, searchQuery]);
+
+    if (!sortByNearest || !userLocation) {
+      return filtered;
+    }
+
+    return [...filtered].sort((a, b) => {
+      const distA = distanceById.get(a.id) ?? Number.POSITIVE_INFINITY;
+      const distB = distanceById.get(b.id) ?? Number.POSITIVE_INFINITY;
+      return distA - distB;
+    });
+  }, [combinedVenues, selectedFilter, searchQuery, sortByNearest, userLocation, distanceById]);
+
+  const loadNearbyOsmVenues = useCallback(async (coords: UserCoordinates) => {
+    setIsLoadingNearby(true);
+    try {
+      const items = await api.getNearbyVenues(coords.latitude, coords.longitude, 5000);
+      setNearbyVenues(items);
+    } finally {
+      setIsLoadingNearby(false);
+    }
+  }, []);
+
+  const handleToggleNearest = async () => {
+    if (isLocating) return;
+
+    if (sortByNearest) {
+      setSortByNearest(false);
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      return;
+    }
+
+    if (userLocation) {
+      setSortByNearest(true);
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      if (nearbyVenues.length === 0) {
+        loadNearbyOsmVenues(userLocation);
+      }
+      return;
+    }
+
+    setIsLocating(true);
+    const result = await requestUserLocation();
+    setIsLocating(false);
+
+    if (result.status === 'granted') {
+      setUserLocation(result.coords);
+      setSortByNearest(true);
+      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      loadNearbyOsmVenues(result.coords);
+      return;
+    }
+
+    if (result.status === 'denied') {
+      showAlert('warning', 'Izin Lokasi Diperlukan', result.message, {
+        primaryButtonText: 'Buka Pengaturan',
+        onPrimaryPress: () => {
+          closeAlert();
+          Linking.openSettings();
+        },
+        secondaryButtonText: 'Tutup'
+      });
+      return;
+    }
+
+    showAlert('info', 'Lokasi Tidak Tersedia', result.message);
+  };
 
   // Action handlers
   const handleOpenWhatsApp = (name: string, phone: string) => {
@@ -269,9 +388,36 @@ export default function VenuesScreen({ navigation }: Props) {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.headerTitle} accessibilityRole="header">Daftar Venue</Text>
-        <View style={styles.region}>
-          <VenueIcon name="pin" size={14} color={THEME.colors.primary} />
-          <Text style={styles.regionText}>Jabodetabek</Text>
+        <View style={styles.regionRow}>
+          <View style={styles.region}>
+            <VenueIcon name="pin" size={14} color={THEME.colors.primary} />
+            <Text style={styles.regionText}>Jabodetabek</Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Urutkan venue terdekat"
+            accessibilityState={{ selected: sortByNearest }}
+            disabled={isLocating}
+            onPress={handleToggleNearest}
+            style={({ pressed }) => [
+              styles.nearestChip,
+              sortByNearest && styles.filterChipSelected,
+              pressed && styles.pressed
+            ]}
+          >
+            {isLocating ? (
+              <ActivityIndicator size="small" color={THEME.colors.primary} />
+            ) : (
+              <VenueIcon
+                name="pin"
+                size={13}
+                color={sortByNearest ? THEME.colors.primary : THEME.colors.textSecondary}
+              />
+            )}
+            <Text style={[styles.nearestLabel, sortByNearest && styles.filterLabelSelected]}>
+              {isLocating ? 'Mencari...' : 'Terdekat'}
+            </Text>
+          </Pressable>
         </View>
 
         <View style={[styles.searchBar, searchFocused && styles.searchBarFocused]}>
@@ -354,7 +500,7 @@ export default function VenuesScreen({ navigation }: Props) {
           !isLoading && !errorMessage ? (
             <View style={styles.resultCount}>
               <Text style={styles.resultCountText} accessibilityLiveRegion="polite">
-                {filteredVenues.length} venue
+                {filteredVenues.length} venue{isLoadingNearby ? ' · mencari sekitar...' : ''}
               </Text>
               <View style={styles.resultRule} />
             </View>
@@ -392,6 +538,9 @@ export default function VenuesScreen({ navigation }: Props) {
           const facilities = getFacilities(activities);
           const price = formatHourlyPrice(item.rate_hourly_min, item.rate_hourly_max);
           const city = item.city || 'Tangerang';
+          const distanceKm = distanceById.get(item.id);
+          const distanceLabel = distanceKm !== undefined ? formatDistance(distanceKm) : '';
+          const isOsmVenue = item.source === 'osm';
 
           return (
             <BentoCard
@@ -404,14 +553,22 @@ export default function VenuesScreen({ navigation }: Props) {
                 <View style={styles.sportInfo}>
                   <Text style={styles.sportLabel}>{getSportLabel(activities)}</Text>
                   <View style={styles.verification}>
-                    <VenueIcon name="verified" size={13} color={THEME.colors.success} />
-                    <Text style={styles.verificationText}>Terverifikasi</Text>
+                    {isOsmVenue ? (
+                      <Text style={styles.osmBadgeText}>Peta Publik (OSM)</Text>
+                    ) : (
+                      <>
+                        <VenueIcon name="verified" size={13} color={THEME.colors.success} />
+                        <Text style={styles.verificationText}>Terverifikasi</Text>
+                      </>
+                    )}
                   </View>
                 </View>
-                <View style={styles.rating} accessible accessibilityLabel="Rating 4,9">
-                  <VenueIcon name="star" size={14} color={THEME.colors.primary} />
-                  <Text style={styles.ratingText}>4,9</Text>
-                </View>
+                {!isOsmVenue && (
+                  <View style={styles.rating} accessible accessibilityLabel="Rating 4,9">
+                    <VenueIcon name="star" size={14} color={THEME.colors.primary} />
+                    <Text style={styles.ratingText}>4,9</Text>
+                  </View>
+                )}
               </View>
 
               <Text style={styles.venueName} accessibilityRole="header">{item.name}</Text>
@@ -425,7 +582,9 @@ export default function VenuesScreen({ navigation }: Props) {
                 <VenueIcon name="pin" size={15} />
                 <View style={styles.address}>
                   <Text style={styles.addressText}>{item.address}</Text>
-                  <Text style={styles.cityText}>{city}</Text>
+                  <Text style={styles.cityText}>
+                    {distanceLabel ? `${city} · ${distanceLabel}` : city}
+                  </Text>
                 </View>
                 <VenueIcon name="arrow" size={15} color={THEME.colors.textMuted} />
               </Pressable>
@@ -469,11 +628,15 @@ export default function VenuesScreen({ navigation }: Props) {
                     accessibilityRole="button"
                     accessibilityLabel={'Buat sesi di ' + item.name}
                     onPress={() =>
-                      navigation.navigate('Create', {
-                        preselectedVenueId: item.id,
-                        preselectedVenueName: item.name,
-                        preselectedRate: item.rate_hourly_min
-                      })
+                      isOsmVenue
+                        ? navigation.navigate('Create', {
+                            preselectedCustomLocation: item.name
+                          })
+                        : navigation.navigate('Create', {
+                            preselectedVenueId: item.id,
+                            preselectedVenueName: item.name,
+                            preselectedRate: item.rate_hourly_min
+                          })
                     }
                     style={({ pressed }) => [
                       styles.createButton,
@@ -531,7 +694,10 @@ export default function VenuesScreen({ navigation }: Props) {
         type={alertConfig.type}
         title={alertConfig.title}
         message={alertConfig.message}
-        onPrimaryPress={closeAlert}
+        primaryButtonText={alertConfig.primaryButtonText}
+        onPrimaryPress={alertConfig.onPrimaryPress ?? closeAlert}
+        secondaryButtonText={alertConfig.secondaryButtonText}
+        onSecondaryPress={closeAlert}
         onClose={closeAlert}
       />
     </SafeAreaView>
@@ -556,11 +722,34 @@ const styles = StyleSheet.create({
     ...THEME.typography.h1,
     color: THEME.colors.text
   },
+  regionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: GRID,
+    marginTop: GRID / 2
+  },
   region: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: GRID / 2
+    gap: 6
+  },
+  nearestChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 32,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: THEME.radius.full,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    backgroundColor: THEME.colors.cardElevated
+  },
+  nearestLabel: {
+    ...THEME.typography.bodySmall,
+    fontFamily: THEME.typography.fonts.semiBold,
+    color: THEME.colors.textSecondary
   },
   regionText: {
     ...THEME.typography.body,
@@ -733,6 +922,11 @@ const styles = StyleSheet.create({
     ...textSmall,
     flexShrink: 1,
     color: THEME.colors.success
+  },
+  osmBadgeText: {
+    ...textSmall,
+    flexShrink: 1,
+    color: THEME.colors.textMuted
   },
   rating: {
     flexDirection: 'row',

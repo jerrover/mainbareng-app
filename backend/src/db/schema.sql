@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS public.venues (
     rate_hourly_max INTEGER NOT NULL DEFAULT 0 CHECK (rate_hourly_max >= 0),
     contact_whatsapp TEXT,
     maps_url TEXT,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

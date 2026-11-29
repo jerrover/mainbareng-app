@@ -13,7 +13,9 @@ const VENUES_SEED = [
     rate_hourly_min: 75000,
     rate_hourly_max: 120000,
     contact_whatsapp: '6281298765431',
-    maps_url: 'https://maps.google.com/?q=GOR+Candra+Wijaya'
+    maps_url: 'https://maps.google.com/?q=GOR+Candra+Wijaya',
+    latitude: -6.2636,
+    longitude: 106.6634
   },
   {
     name: 'Lapangan Cakra Futsal Gading Serpong',
@@ -24,7 +26,9 @@ const VENUES_SEED = [
     rate_hourly_min: 150000,
     rate_hourly_max: 220000,
     contact_whatsapp: '6281234567890',
-    maps_url: 'https://maps.google.com/?q=Cakra+Futsal'
+    maps_url: 'https://maps.google.com/?q=Cakra+Futsal',
+    latitude: -6.2414,
+    longitude: 106.6285
   },
   {
     name: 'King Kong Arena Mini Soccer',
@@ -35,7 +39,9 @@ const VENUES_SEED = [
     rate_hourly_min: 350000,
     rate_hourly_max: 500000,
     contact_whatsapp: '6281311223344',
-    maps_url: 'https://maps.google.com/?q=King+Kong+Arena'
+    maps_url: 'https://maps.google.com/?q=King+Kong+Arena',
+    latitude: -6.3189,
+    longitude: 106.6347
   },
   {
     name: 'The Hawk Basketball Stadium',
@@ -46,7 +52,9 @@ const VENUES_SEED = [
     rate_hourly_min: 200000,
     rate_hourly_max: 300000,
     contact_whatsapp: '628118899001',
-    maps_url: 'https://maps.google.com/?q=The+Hawk+Stadium'
+    maps_url: 'https://maps.google.com/?q=The+Hawk+Stadium',
+    latitude: -6.2248,
+    longitude: 106.6524
   },
   {
     name: 'Kick Off Futsal & Badminton Center',
@@ -57,7 +65,9 @@ const VENUES_SEED = [
     rate_hourly_min: 80000,
     rate_hourly_max: 180000,
     contact_whatsapp: '6281900112233',
-    maps_url: 'https://maps.google.com/?q=Kick+Off+Futsal'
+    maps_url: 'https://maps.google.com/?q=Kick+Off+Futsal',
+    latitude: -6.2485,
+    longitude: 106.6520
   }
 ];
 

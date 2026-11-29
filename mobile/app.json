@@ -29,7 +29,14 @@
     "plugins": [
       "expo-status-bar",
       "expo-notifications",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Izinkan Mabar mengakses lokasi Anda untuk mengurutkan venue olahraga terdekat dan mengisi lokasi sesi.",
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ]
     ]
   }
 }
