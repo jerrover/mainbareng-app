@@ -456,6 +456,32 @@ export const api = {
     }
   },
 
+  async updateMyProfile(payload: {
+    full_name?: string;
+    phone_number?: string | null;
+    avatar_url?: string | null;
+  }): Promise<ApiProfile> {
+    const authHeaders = await getAuthHeader();
+    if (!authHeaders.Authorization) {
+      throw new Error('Sesi login tidak ditemukan. Silakan masuk kembali.');
+    }
+
+    const res = await fetch(`${BASE_URL}/api/profile/me`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json.message || json.error || 'Gagal memperbarui profil.');
+    }
+    return json.profile;
+  },
+
   async getSession(id: string): Promise<ApiSession> {
     const res = await fetch(`${BASE_URL}/api/sessions/${id}`);
     if (!res.ok) {
