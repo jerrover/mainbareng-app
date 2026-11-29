@@ -3,11 +3,13 @@ import {
   View,
   Text,
   StyleSheet,
+  FlatList,
   ScrollView,
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
   RefreshControl,
+  Platform,
   useWindowDimensions
 } from 'react-native';
 import Svg, { Path, Circle, Line, Polyline, Rect } from 'react-native-svg';
@@ -31,105 +33,20 @@ interface ParticipantSummary {
   avatars: string[];
 }
 
-// Fallback mock data jika server offline / belum ada sesi aktif
-const FALLBACK_SESSIONS: ApiSession[] = [
-  {
-    id: 'fallback-1',
-    host_id: 'host-1',
-    title: 'Futsal Malam Santai 5v5',
-    activity_type: 'futsal',
-    session_category: 'sports',
-    session_mode: 'play_now',
-    status: 'OPEN',
-    venue_id: 'venue-1',
-    custom_location: null,
-    start_time: new Date(Date.now() + 3600 * 1000 * 2).toISOString(),
-    duration_minutes: 120,
-    end_time: null,
-    max_slots: 10,
-    min_credit_score: 70,
-    required_skill_level: 'Intermediate',
-    team_format: '2_teams',
-    estimated_cost_total: 300000,
-    notes: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    profiles: { full_name: 'Jeremy Marvel', credit_score: 98 },
-    venues: { name: 'Tifosi Sport Center · Vinyl', address: 'Gading Serpong, Tangerang' }
-  },
-  {
-    id: 'fallback-2',
-    host_id: 'host-2',
-    title: 'Badminton Ganda Men Intermediate',
-    activity_type: 'badminton',
-    session_category: 'sports',
-    session_mode: 'play_now',
-    status: 'OPEN',
-    venue_id: 'venue-2',
-    custom_location: null,
-    start_time: new Date(Date.now() + 3600 * 1000 * 1.5).toISOString(),
-    duration_minutes: 90,
-    end_time: null,
-    max_slots: 4,
-    min_credit_score: 80,
-    required_skill_level: 'Intermediate',
-    team_format: '2_teams',
-    estimated_cost_total: 100000,
-    notes: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    profiles: { full_name: 'Ben Arief', credit_score: 92 },
-    venues: { name: 'Champion Court Gading Serpong', address: 'Kelapa Dua, Tangerang' }
-  },
-  {
-    id: 'fallback-3',
-    host_id: 'host-3',
-    title: 'MLBB Mythic Push Party Full Squad',
-    activity_type: 'mlbb',
-    session_category: 'esports',
-    session_mode: 'play_now',
-    status: 'OPEN',
-    venue_id: null,
-    custom_location: 'Discord Voice Room #01',
-    start_time: new Date(Date.now() + 3600 * 1000 * 3).toISOString(),
-    duration_minutes: 120,
-    end_time: null,
-    max_slots: 5,
-    min_credit_score: 85,
-    required_skill_level: 'Advanced',
-    team_format: '2_teams',
-    estimated_cost_total: 0,
-    notes: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    profiles: { full_name: 'Hyun Striker', credit_score: 88 },
-    venues: null
-  },
-  {
-    id: 'fallback-4',
-    host_id: 'host-4',
-    title: 'Futsal Akhir Pekan Friendly Match',
-    activity_type: 'futsal',
-    session_category: 'sports',
-    session_mode: 'scheduled',
-    status: 'OPEN',
-    venue_id: 'venue-1',
-    custom_location: null,
-    start_time: new Date(Date.now() + 3600 * 1000 * 24).toISOString(),
-    duration_minutes: 120,
-    end_time: null,
-    max_slots: 10,
-    min_credit_score: 75,
-    required_skill_level: 'Beginner',
-    team_format: '2_teams',
-    estimated_cost_total: 280000,
-    notes: null,
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-    profiles: { full_name: 'Jerikho Ruben', credit_score: 95 },
-    venues: { name: 'GOR Gondrong · Cipondoh', address: 'Kota Tangerang' }
+function getFriendlyErrorMessage(err: any, fallback: string): string {
+  const raw = String(err?.message || '').toLowerCase();
+  if (
+    raw.includes('fetch failed') ||
+    raw.includes('network request failed') ||
+    raw.includes('unknownhost') ||
+    raw.includes('failed to fetch') ||
+    raw.includes('timed out') ||
+    raw.includes('network')
+  ) {
+    return 'Koneksi internet terputus atau server belum terjangkau. Pastikan jaringan aktif lalu coba lagi.';
   }
-];
+  return fallback;
+}
 
 function getInitials(name: string): string {
   if (!name) return 'MB';
@@ -391,6 +308,7 @@ export default function ExploreScreen({ navigation }: Props) {
   const [participantMap, setParticipantMap] = useState<Record<string, ParticipantSummary>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
@@ -438,13 +356,15 @@ export default function ExploreScreen({ navigation }: Props) {
   const fetchSessionsData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setIsRefreshing(true);
     else setIsLoading(true);
+    setErrorMessage(null);
 
     try {
       const data = await api.getSessions();
-      if (data && Array.isArray(data) && data.length > 0) {
-        setSessions(data);
+      const safeData = Array.isArray(data) ? data : [];
+      setSessions(safeData);
 
-        const sessionIds = data.map((s) => s.id);
+      if (safeData.length > 0) {
+        const sessionIds = safeData.map((s) => s.id);
         const { data: parts, error: partErr } = await supabase
           .from('session_participants')
           .select('session_id, profiles:user_id(full_name)')
@@ -468,11 +388,16 @@ export default function ExploreScreen({ navigation }: Props) {
           setParticipantMap(map);
         }
       } else {
-        setSessions(FALLBACK_SESSIONS);
+        setParticipantMap({});
       }
-    } catch (err) {
-      console.warn('[ExploreScreen] Gagal memuat sesi live dari API, menggunakan fallback:', err);
-      setSessions(FALLBACK_SESSIONS);
+    } catch (err: any) {
+      console.warn('[ExploreScreen] Gagal memuat sesi live dari API:', err);
+      setErrorMessage(
+        getFriendlyErrorMessage(err, 'Gagal memuat daftar sesi. Silakan coba lagi.')
+      );
+      if (!isRefresh) {
+        setSessions([]);
+      }
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -519,12 +444,14 @@ export default function ExploreScreen({ navigation }: Props) {
         (selectedCategory === 'MLBB' && s.session_category === 'esports');
 
       const venueName = s.venues?.name || s.custom_location || '';
+      const venueAddress = s.venues?.address || '';
       const hostName = s.profiles?.full_name || '';
       const matchesSearch =
         !q ||
-        s.title.toLowerCase().includes(q) ||
-        s.activity_type.toLowerCase().includes(q) ||
+        (s.title || '').toLowerCase().includes(q) ||
+        (s.activity_type || '').toLowerCase().includes(q) ||
         venueName.toLowerCase().includes(q) ||
+        venueAddress.toLowerCase().includes(q) ||
         hostName.toLowerCase().includes(q);
 
       return matchesCat && matchesSearch;
@@ -573,11 +500,26 @@ export default function ExploreScreen({ navigation }: Props) {
       }
     });
 
-    today.sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
-    upcoming.sort((a, b) => new Date(a.start_time).getTime() - new Date(b.start_time).getTime());
+    const q = searchQuery.toLowerCase().trim();
+    const getSearchRank = (s: ApiSession): number => {
+      if (!q) return 0;
+      const title = (s.title || '').toLowerCase();
+      const act = (s.activity_type || '').toLowerCase();
+      if (act.includes(q) || title.includes(q)) return 0;
+      return 1;
+    };
+
+    const compareSessions = (a: ApiSession, b: ApiSession): number => {
+      const rankDiff = getSearchRank(a) - getSearchRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
+    };
+
+    today.sort(compareSessions);
+    upcoming.sort(compareSessions);
 
     return { todaySessions: today, upcomingSessions: upcoming };
-  }, [filteredSessions]);
+  }, [filteredSessions, searchQuery]);
 
   const handleOpenLobby = (session: ApiSession) => {
     navigation.navigate('Lobby', {
@@ -588,10 +530,122 @@ export default function ExploreScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView
+      {/* 1. GROUNDED 1-ROW NATIVE MOBILE TOP BAR + COLLAPSIBLE SEARCH */}
+      <View style={styles.topBarWrapper}>
+        <View style={styles.topBarRow}>
+          {/* Left: mabar. + hairline + Tangerang */}
+          <View style={styles.topBarLeft}>
+            <Text style={styles.brandWordmark}>
+              mabar<Text style={styles.brandDot}>.</Text>
+            </Text>
+            <View style={styles.topBarDivider} />
+            <TouchableOpacity
+              activeOpacity={0.7}
+              style={styles.locationTrigger}
+              onPress={() => fetchSessionsData(true)}
+            >
+              <MapPinIcon color={THEME.colors.primary} size={13} />
+              <Text style={styles.locationText}>Tangerang</Text>
+              <ChevronDownIcon color={THEME.colors.textMuted} size={12} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Right: Search Toggle + Shield Score + Avatar */}
+          <View style={styles.topBarRight}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                setSearchOpen((prev) => {
+                  if (prev) setSearchQuery('');
+                  return !prev;
+                });
+              }}
+              style={styles.searchToggleBtn}
+              accessibilityLabel="Cari Sesi"
+            >
+              <SearchIcon
+                color={searchOpen ? THEME.colors.primary : THEME.colors.textMuted}
+                size={17}
+              />
+            </TouchableOpacity>
+
+            <View style={styles.scoreCluster}>
+              <ShieldIcon color={THEME.colors.textMuted} size={12} />
+              <Text style={styles.scoreText}>{profile.creditScore}</Text>
+            </View>
+
+            <View style={styles.avatarCircle}>
+              <Text style={styles.avatarText}>{profile.initials}</Text>
+            </View>
+          </View>
+        </View>
+
+        {searchOpen && (
+          <View style={styles.collapsibleSearchBox}>
+            <SearchIcon color={THEME.colors.primary} size={15} />
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Cari futsal, lapangan, atau lokasi..."
+              placeholderTextColor={THEME.colors.textMuted}
+              autoFocus
+            />
+            <TouchableOpacity
+              onPress={() => {
+                if (searchQuery.length > 0) {
+                  setSearchQuery('');
+                } else {
+                  setSearchOpen(false);
+                }
+              }}
+              hitSlop={8}
+              accessibilityLabel={searchQuery.length > 0 ? 'Hapus pencarian' : 'Tutup pencarian'}
+            >
+              <CloseIcon color={THEME.colors.textMuted} size={14} />
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* 2. SCULPTURAL CATEGORY CHIPS (Locked Height 44px, Text Only) */}
+      <View style={styles.categoryBarWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.horizontalScrollFix}
+          contentContainerStyle={styles.categoryScroll}
+        >
+          {CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat;
+            return (
+              <TouchableOpacity
+                key={cat}
+                activeOpacity={0.8}
+                onPress={() => setSelectedCategory(cat)}
+                style={[styles.categoryChip, active && styles.categoryChipActive]}
+              >
+                <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
+                  {cat}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      <FlatList
         style={styles.container}
         contentContainerStyle={styles.contentContainer}
+        data={isLoading || errorMessage ? [] : todaySessions}
+        keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -600,151 +654,39 @@ export default function ExploreScreen({ navigation }: Props) {
             colors={[THEME.colors.primary]}
           />
         }
-      >
-        {/* 1. GROUNDED 1-ROW NATIVE MOBILE TOP BAR + COLLAPSIBLE SEARCH */}
-        <View style={styles.topBarWrapper}>
-          <View style={styles.topBarRow}>
-            {/* Left: mabar. + hairline + Tangerang */}
-            <View style={styles.topBarLeft}>
-              <Text style={styles.brandWordmark}>
-                mabar<Text style={styles.brandDot}>.</Text>
-              </Text>
-              <View style={styles.topBarDivider} />
-              <TouchableOpacity
-                activeOpacity={0.7}
-                style={styles.locationTrigger}
-                onPress={() => fetchSessionsData(true)}
-              >
-                <MapPinIcon color={THEME.colors.primary} size={13} />
-                <Text style={styles.locationText}>Tangerang</Text>
-                <ChevronDownIcon color={THEME.colors.textMuted} size={12} />
-              </TouchableOpacity>
-            </View>
-
-            {/* Right: Search Toggle + Shield Score + Avatar */}
-            <View style={styles.topBarRight}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setSearchOpen((prev) => !prev)}
-                style={[styles.searchToggleBtn, searchOpen && styles.searchToggleBtnActive]}
-                accessibilityLabel="Cari Sesi"
-              >
-                {searchOpen ? (
-                  <CloseIcon color={THEME.colors.textOnPrimary} size={16} />
-                ) : (
-                  <SearchIcon color={THEME.colors.textMuted} size={17} />
-                )}
-              </TouchableOpacity>
-
-              <View style={styles.scoreCluster}>
-                <ShieldIcon color={THEME.colors.textMuted} size={12} />
-                <Text style={styles.scoreText}>{profile.creditScore}</Text>
-              </View>
-
-              <View style={styles.avatarCircle}>
-                <Text style={styles.avatarText}>{profile.initials}</Text>
-              </View>
-            </View>
-          </View>
-
-          {searchOpen && (
-            <View style={styles.collapsibleSearchBox}>
-              <SearchIcon color={THEME.colors.primary} size={15} />
-              <TextInput
-                style={styles.searchInput}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder="Cari futsal, lapangan, atau lokasi..."
-                placeholderTextColor={THEME.colors.textMuted}
-                autoFocus
-              />
-              {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
-                  <CloseIcon color={THEME.colors.textMuted} size={14} />
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
-        </View>
-
-        {/* 2. SCULPTURAL CATEGORY CHIPS (Locked Height 44px, Text Only) */}
-        <View style={styles.categoryBarWrapper}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.horizontalScrollFix}
-            contentContainerStyle={styles.categoryScroll}
-          >
-            {CATEGORIES.map((cat) => {
-              const active = selectedCategory === cat;
-              return (
-                <TouchableOpacity
-                  key={cat}
-                  activeOpacity={0.8}
-                  onPress={() => setSelectedCategory(cat)}
-                  style={[styles.categoryChip, active && styles.categoryChipActive]}
-                >
-                  <Text style={[styles.categoryChipText, active && styles.categoryChipTextActive]}>
-                    {cat}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {/* LOADING */}
-        {isLoading && !isRefreshing ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={THEME.colors.primary} />
-            <Text style={styles.loadingText}>Memuat sesi mabar...</Text>
-          </View>
-        ) : filteredSessions.length === 0 ? (
-          /* EMPTY STATE */
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyIcon}>{CATEGORY_EMPTY_ICONS[selectedCategory] || '🏆'}</Text>
-            <Text style={styles.emptyTitle}>Belum Ada Sesi Tersedia</Text>
-            <Text style={styles.emptySubtitle}>
-              Tidak ditemukan sesi untuk kategori "{selectedCategory}". Coba ubah filter atau buat sesi mabar baru!
-            </Text>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              style={styles.emptyBtn}
-              onPress={() => navigation.navigate('Create')}
-            >
-              <Text style={styles.emptyBtnText}>+ Buat Sesi Baru</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <>
-            {/* 3. SECTION 1: "HAMPIR PENUH" — HORIZONTAL HERO POSTERS */}
-            {urgentSessions.length > 0 && (
-              <View style={styles.sectionBlock}>
-                <View style={styles.sectionHeaderRow}>
-                  <View style={styles.sectionTitleWithDot}>
-                    <View style={styles.voltDot} />
-                    <Text style={styles.sectionHeading}>Hampir Penuh</Text>
+        ListHeaderComponent={
+          !isLoading && !errorMessage && filteredSessions.length > 0 ? (
+            <>
+              {/* 3. SECTION 1: "HAMPIR PENUH" — HORIZONTAL HERO POSTERS */}
+              {urgentSessions.length > 0 && (
+                <View style={styles.sectionBlock}>
+                  <View style={styles.sectionHeaderRow}>
+                    <View style={styles.sectionTitleWithDot}>
+                      <View style={styles.voltDot} />
+                      <Text style={styles.sectionHeading}>Hampir Penuh</Text>
+                    </View>
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() => {
+                        setSelectedCategory('Semua');
+                        setSearchQuery('');
+                      }}
+                    >
+                      <Text style={styles.sectionActionLink}>Lihat semua</Text>
+                    </TouchableOpacity>
                   </View>
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      setSelectedCategory('Semua');
-                      setSearchQuery('');
-                    }}
-                  >
-                    <Text style={styles.sectionActionLink}>Lihat semua</Text>
-                  </TouchableOpacity>
-                </View>
 
-                <View style={styles.heroCarouselWrapper}>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.horizontalScrollFix}
-                    contentContainerStyle={styles.heroCarouselContent}
-                  >
-                  {urgentSessions.map((s, idx) => {
-                    const isFirst = idx === 0;
+                  <View style={styles.heroCarouselWrapper}>
+                    <FlatList
+                      horizontal
+                      data={urgentSessions}
+                      keyExtractor={(item) => item.id}
+                      showsHorizontalScrollIndicator={false}
+                      style={styles.horizontalScrollFix}
+                      contentContainerStyle={styles.heroCarouselContent}
+                      initialNumToRender={4}
+                      renderItem={({ item: s, index: idx }) => {
+                        const isFirst = idx === 0;
                     const sport = getSportLabel(s.activity_type);
                     const format = getFormatLabel(s.activity_type, s.max_slots);
                     const timeStr = formatTimeHHMM(s.start_time);
@@ -967,182 +909,216 @@ export default function ExploreScreen({ navigation }: Props) {
                           </View>
                         </View>
                       </TouchableOpacity>
-                    );
-                  })}
-                  </ScrollView>
+                        );
+                      }}
+                    />
+                  </View>
                 </View>
+              )}
+
+              {/* 4. SECTION 2: "HARI INI" — HEADER */}
+              {todaySessions.length > 0 && (
+                <View style={styles.paddedSectionHeader}>
+                  <View style={styles.sectionHeaderNoPad}>
+                    <Text style={styles.sectionHeading}>Hari Ini</Text>
+                    <Text style={styles.sectionCountMeta}>{todaySessions.length} sesi</Text>
+                  </View>
+                </View>
+              )}
+            </>
+          ) : undefined
+        }
+        ListEmptyComponent={
+          isLoading && !isRefreshing ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={THEME.colors.primary} />
+              <Text style={styles.loadingText}>Memuat sesi mabar...</Text>
+            </View>
+          ) : errorMessage ? (
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyTitle}>Gagal Memuat Sesi</Text>
+              <Text style={styles.emptySubtitle}>{errorMessage}</Text>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={styles.emptyBtn}
+                onPress={() => fetchSessionsData()}
+              >
+                <Text style={styles.emptyBtnText}>Coba Lagi</Text>
+              </TouchableOpacity>
+            </View>
+          ) : filteredSessions.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyIcon}>{CATEGORY_EMPTY_ICONS[selectedCategory] || '🏆'}</Text>
+              <Text style={styles.emptyTitle}>Belum Ada Sesi Tersedia</Text>
+              <Text style={styles.emptySubtitle}>
+                Tidak ditemukan sesi untuk kategori "{selectedCategory}". Coba ubah filter atau buat sesi mabar baru!
+              </Text>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={styles.emptyBtn}
+                onPress={() => navigation.navigate('Create')}
+              >
+                <Text style={styles.emptyBtnText}>+ Buat Sesi Baru</Text>
+              </TouchableOpacity>
+            </View>
+          ) : undefined
+        }
+        renderItem={({ item: s }) => {
+          const sport = getSportLabel(s.activity_type);
+          const format = getFormatLabel(s.activity_type, s.max_slots);
+          const timeStr = formatTimeHHMM(s.start_time);
+          const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
+          const stats = getSlotStats(s);
+          const price = formatShortPrice(s.estimated_cost_total, stats.total);
+          const isLastPlayer = stats.remaining === 1;
+          const st = getSportTheme(s.activity_type);
+          const pipCount = Math.min(stats.total, 14);
+          const filledPips =
+            stats.total <= 14
+              ? stats.filled
+              : Math.round((stats.filled / Math.max(stats.total, 1)) * pipCount);
+
+          return (
+            <View style={styles.todayItemWrapper}>
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => handleOpenLobby(s)}
+                style={styles.todayCard}
+              >
+                {/* Top Row: Solid 26px Time + WIB | Colored Sport · Format */}
+                <View style={styles.todayTopRow}>
+                  <View style={styles.todayTimeWrap}>
+                    <Text style={styles.todayTimeText}>{timeStr}</Text>
+                    <Text style={styles.todayWibText}>WIB</Text>
+                  </View>
+                  <Text style={[styles.todaySportMeta, { color: st.textHex }]}>
+                    {sport.toUpperCase()} · {format}
+                  </Text>
+                </View>
+
+                {/* Middle: Full-width Title & Colored Pin Venue */}
+                <Text style={styles.todayTitle}>{s.title}</Text>
+                <View style={styles.todayVenueRow}>
+                  <MapPinIcon color={st.hex} size={12} />
+                  <Text numberOfLines={1} style={styles.todayVenueText}>
+                    {venue}
+                  </Text>
+                </View>
+
+                {/* Segmented Sport-Colored Quota Pips */}
+                <View style={styles.todayPipsRow}>
+                  {Array.from({ length: pipCount }, (_, i) => (
+                    <View
+                      key={i}
+                      style={[
+                        styles.todayPip,
+                        {
+                          backgroundColor:
+                            i < filledPips ? st.hex : 'rgba(255,255,255,0.09)'
+                        }
+                      ]}
+                    />
+                  ))}
+                </View>
+
+                {/* Bottom Row: Facepile + Player Status | Price */}
+                <View style={styles.todayBottomRow}>
+                  <View style={styles.todayBottomLeft}>
+                    <AvatarFacepile
+                      names={stats.avatars}
+                      extra={stats.extra}
+                      dark={false}
+                      ringOverride="#171A24"
+                    />
+                    <Text style={styles.todayPlayerStatus}>
+                      {isLastPlayer ? (
+                        <>
+                          {stats.filled}/{stats.total} ·{' '}
+                          <Text style={[styles.kurangSatuHighlight, { color: st.textHex }]}>
+                            kurang 1
+                          </Text>
+                        </>
+                      ) : (
+                        `${stats.filled}/${stats.total} pemain`
+                      )}
+                    </Text>
+                  </View>
+
+                  <View>
+                    {price.isFree ? (
+                      <Text style={[styles.todayPriceFree, { color: st.textHex }]}>
+                        Gratis
+                      </Text>
+                    ) : (
+                      <Text style={styles.todayPriceNum}>IDR {price.numStr}k</Text>
+                    )}
+                  </View>
+                </View>
+              </TouchableOpacity>
+            </View>
+          );
+        }}
+        ListFooterComponent={
+          !isLoading && !errorMessage && upcomingSessions.length > 0 ? (
+            <View style={styles.paddedSection}>
+              <View style={styles.sectionHeaderNoPad}>
+                <Text style={styles.sectionHeading}>Besok</Text>
+                <Text style={styles.sectionCountMeta}>{upcomingSessions.length} sesi</Text>
               </View>
-            )}
 
-            {/* 4. SECTION 2: "HARI INI" — FULL-WIDTH ATHLETIC MATCH CARDS (C BIASA) */}
-            {todaySessions.length > 0 && (
-              <View style={styles.paddedSection}>
-                <View style={styles.sectionHeaderNoPad}>
-                  <Text style={styles.sectionHeading}>Hari Ini</Text>
-                  <Text style={styles.sectionCountMeta}>{todaySessions.length} sesi</Text>
-                </View>
+              <View style={styles.bentoGrid}>
+                {upcomingSessions.map((s) => {
+                  const sport = getSportLabel(s.activity_type);
+                  const timeStr = formatTimeHHMM(s.start_time);
+                  const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
+                  const stats = getSlotStats(s);
+                  const price = formatShortPrice(s.estimated_cost_total, stats.total);
+                  const st = getSportTheme(s.activity_type);
 
-                <View style={styles.todayCardsList}>
-                  {todaySessions.map((s) => {
-                    const sport = getSportLabel(s.activity_type);
-                    const format = getFormatLabel(s.activity_type, s.max_slots);
-                    const timeStr = formatTimeHHMM(s.start_time);
-                    const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
-                    const stats = getSlotStats(s);
-                    const price = formatShortPrice(s.estimated_cost_total, stats.total);
-                    const isLastPlayer = stats.remaining === 1;
-                    const st = getSportTheme(s.activity_type);
-                    const pipCount = Math.min(stats.total, 14);
-                    const filledPips =
-                      stats.total <= 14
-                        ? stats.filled
-                        : Math.round((stats.filled / Math.max(stats.total, 1)) * pipCount);
-
-                    return (
-                      <TouchableOpacity
-                        key={s.id}
-                        activeOpacity={0.88}
-                        onPress={() => handleOpenLobby(s)}
-                        style={styles.todayCard}
-                      >
-                        {/* Top Row: Solid 26px Time + WIB | Colored Sport · Format */}
-                        <View style={styles.todayTopRow}>
-                          <View style={styles.todayTimeWrap}>
-                            <Text style={styles.todayTimeText}>{timeStr}</Text>
-                            <Text style={styles.todayWibText}>WIB</Text>
-                          </View>
-                          <Text style={[styles.todaySportMeta, { color: st.textHex }]}>
-                            {sport.toUpperCase()} · {format}
+                  return (
+                    <TouchableOpacity
+                      key={s.id}
+                      activeOpacity={0.88}
+                      onPress={() => handleOpenLobby(s)}
+                      style={[styles.bentoCard, { width: bentoCardWidth }]}
+                    >
+                      <View>
+                        <View style={styles.bentoTopRow}>
+                          <Text style={[styles.bentoSport, { color: st.textHex }]}>
+                            {sport.toUpperCase()}
                           </Text>
+                          <Text style={styles.bentoTime}>{timeStr}</Text>
                         </View>
 
-                        {/* Middle: Full-width Title & Colored Pin Venue */}
-                        <Text style={styles.todayTitle}>{s.title}</Text>
-                        <View style={styles.todayVenueRow}>
-                          <MapPinIcon color={st.hex} size={12} />
-                          <Text numberOfLines={1} style={styles.todayVenueText}>
-                            {venue}
-                          </Text>
-                        </View>
+                        <Text numberOfLines={2} style={styles.bentoTitle}>
+                          {s.title}
+                        </Text>
+                        <Text numberOfLines={1} style={styles.bentoVenue}>
+                          {venue}
+                        </Text>
+                      </View>
 
-                        {/* Segmented Sport-Colored Quota Pips */}
-                        <View style={styles.todayPipsRow}>
-                          {Array.from({ length: pipCount }, (_, i) => (
-                            <View
-                              key={i}
-                              style={[
-                                styles.todayPip,
-                                {
-                                  backgroundColor:
-                                    i < filledPips ? st.hex : 'rgba(255,255,255,0.09)'
-                                }
-                              ]}
-                            />
-                          ))}
-                        </View>
-
-                        {/* Bottom Row: Facepile + Player Status | Price */}
-                        <View style={styles.todayBottomRow}>
-                          <View style={styles.todayBottomLeft}>
-                            <AvatarFacepile
-                              names={stats.avatars}
-                              extra={stats.extra}
-                              dark={false}
-                              ringOverride="#171A24"
-                            />
-                            <Text style={styles.todayPlayerStatus}>
-                              {isLastPlayer ? (
-                                <>
-                                  {stats.filled}/{stats.total} ·{' '}
-                                  <Text style={[styles.kurangSatuHighlight, { color: st.textHex }]}>
-                                    kurang 1
-                                  </Text>
-                                </>
-                              ) : (
-                                `${stats.filled}/${stats.total} pemain`
-                              )}
-                            </Text>
-                          </View>
-
-                          <View>
-                            {price.isFree ? (
-                              <Text style={[styles.todayPriceFree, { color: st.textHex }]}>
-                                Gratis
-                              </Text>
-                            ) : (
-                              <Text style={styles.todayPriceNum}>IDR {price.numStr}k</Text>
-                            )}
-                          </View>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                      <View style={styles.bentoBottomRow}>
+                        <Text style={styles.bentoPlayers}>
+                          {stats.filled}/{stats.total} pemain
+                        </Text>
+                        <Text
+                          style={[
+                            styles.bentoPrice,
+                            price.isFree && { color: st.textHex }
+                          ]}
+                        >
+                          {price.isFree ? 'Gratis' : `IDR ${price.numStr}k`}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
-            )}
-
-            {/* 5. SECTION 3: "BESOK" — 2-COLUMN BENTO GRID (C BIASA) */}
-            {upcomingSessions.length > 0 && (
-              <View style={styles.paddedSection}>
-                <View style={styles.sectionHeaderNoPad}>
-                  <Text style={styles.sectionHeading}>Besok</Text>
-                  <Text style={styles.sectionCountMeta}>{upcomingSessions.length} sesi</Text>
-                </View>
-
-                <View style={styles.bentoGrid}>
-                  {upcomingSessions.map((s) => {
-                    const sport = getSportLabel(s.activity_type);
-                    const timeStr = formatTimeHHMM(s.start_time);
-                    const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
-                    const stats = getSlotStats(s);
-                    const price = formatShortPrice(s.estimated_cost_total, stats.total);
-                    const st = getSportTheme(s.activity_type);
-
-                    return (
-                      <TouchableOpacity
-                        key={s.id}
-                        activeOpacity={0.88}
-                        onPress={() => handleOpenLobby(s)}
-                        style={[styles.bentoCard, { width: bentoCardWidth }]}
-                      >
-                        <View>
-                          <View style={styles.bentoTopRow}>
-                            <Text style={[styles.bentoSport, { color: st.textHex }]}>
-                              {sport.toUpperCase()}
-                            </Text>
-                            <Text style={styles.bentoTime}>{timeStr}</Text>
-                          </View>
-
-                          <Text numberOfLines={2} style={styles.bentoTitle}>
-                            {s.title}
-                          </Text>
-                          <Text numberOfLines={1} style={styles.bentoVenue}>
-                            {venue}
-                          </Text>
-                        </View>
-
-                        <View style={styles.bentoBottomRow}>
-                          <Text style={styles.bentoPlayers}>
-                            {stats.filled}/{stats.total} pemain
-                          </Text>
-                          <Text
-                            style={[
-                              styles.bentoPrice,
-                              price.isFree && { color: st.textHex }
-                            ]}
-                          >
-                            {price.isFree ? 'Gratis' : `IDR ${price.numStr}k`}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            )}
-          </>
-        )}
-      </ScrollView>
+            </View>
+          ) : undefined
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -1368,6 +1344,14 @@ const styles = StyleSheet.create({
   paddedSection: {
     paddingHorizontal: 20,
     paddingTop: 26
+  },
+  paddedSectionHeader: {
+    paddingHorizontal: 20,
+    paddingTop: 26
+  },
+  todayItemWrapper: {
+    paddingHorizontal: 20,
+    marginBottom: 12
   },
   sectionHeaderRow: {
     paddingHorizontal: 20,
