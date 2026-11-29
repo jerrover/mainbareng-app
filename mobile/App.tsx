@@ -21,6 +21,7 @@ const queryClient = new QueryClient();
 
 export default function App() {
   const setSession = useAuthStore((s) => s.setSession);
+  const isAuthLoading = useAuthStore((s) => s.isLoading);
 
   const [fontsLoaded] = useFonts({
     Sora: Sora_400Regular,
@@ -52,7 +53,7 @@ export default function App() {
     };
   }, [setSession]);
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded || isAuthLoading) {
     return (
       <View
         style={{
