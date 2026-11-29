@@ -560,14 +560,13 @@ export default function ExploreScreen({ navigation }: Props) {
                   return !prev;
                 });
               }}
-              style={[styles.searchToggleBtn, searchOpen && styles.searchToggleBtnActive]}
+              style={styles.searchToggleBtn}
               accessibilityLabel="Cari Sesi"
             >
-              {searchOpen ? (
-                <CloseIcon color={THEME.colors.textOnPrimary} size={16} />
-              ) : (
-                <SearchIcon color={THEME.colors.textMuted} size={17} />
-              )}
+              <SearchIcon
+                color={searchOpen ? THEME.colors.primary : THEME.colors.textMuted}
+                size={17}
+              />
             </TouchableOpacity>
 
             <View style={styles.scoreCluster}>
@@ -592,11 +591,19 @@ export default function ExploreScreen({ navigation }: Props) {
               placeholderTextColor={THEME.colors.textMuted}
               autoFocus
             />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
-                <CloseIcon color={THEME.colors.textMuted} size={14} />
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity
+              onPress={() => {
+                if (searchQuery.length > 0) {
+                  setSearchQuery('');
+                } else {
+                  setSearchOpen(false);
+                }
+              }}
+              hitSlop={8}
+              accessibilityLabel={searchQuery.length > 0 ? 'Hapus pencarian' : 'Tutup pencarian'}
+            >
+              <CloseIcon color={THEME.colors.textMuted} size={14} />
+            </TouchableOpacity>
           </View>
         )}
       </View>
