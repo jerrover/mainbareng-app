@@ -3,6 +3,7 @@ import {
   View,
   Text,
   StyleSheet,
+  FlatList,
   ScrollView,
   TextInput,
   Pressable,
@@ -11,6 +12,7 @@ import {
   RefreshControl,
   Linking,
   Keyboard,
+  Platform,
   useWindowDimensions
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -24,66 +26,6 @@ import { api, ApiVenue } from '../services/api';
 import { supabase } from '../services/supabase';
 
 type Props = BottomTabScreenProps<MainTabParamList, 'Venues'>;
-
-// Fallback jika API sedang offline / belum ada koneksi
-const FALLBACK_VENUES: ApiVenue[] = [
-  {
-    id: 'fallback-v1',
-    name: 'GOR Candra Wijaya International Badminton Centre',
-    address: 'Jl. Jelupang Utama No.15, Serpong Utara',
-    city: 'Tangerang Selatan',
-    category: 'sports',
-    supported_activities: ['badminton'],
-    rate_hourly_min: 75000,
-    rate_hourly_max: 120000,
-    contact_whatsapp: '6281298765431',
-    maps_url: 'https://maps.google.com/?q=GOR+Candra+Wijaya',
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 'fallback-v2',
-    name: 'Lapangan Cakra Futsal Gading Serpong',
-    address: 'Jl. Boulevard Raya Gading Serpong Kav. M5',
-    city: 'Tangerang',
-    category: 'sports',
-    supported_activities: ['futsal'],
-    rate_hourly_min: 150000,
-    rate_hourly_max: 220000,
-    contact_whatsapp: '6281234567890',
-    maps_url: 'https://maps.google.com/?q=Cakra+Futsal',
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 'fallback-v3',
-    name: 'The Hawk Basketball Stadium',
-    address: 'Jl. Alam Sutera Boulevard Kav. 21',
-    city: 'Tangerang Selatan',
-    category: 'sports',
-    supported_activities: ['basket'],
-    rate_hourly_min: 200000,
-    rate_hourly_max: 300000,
-    contact_whatsapp: '628118899001',
-    maps_url: 'https://maps.google.com/?q=The+Hawk+Stadium',
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  },
-  {
-    id: 'fallback-v4',
-    name: 'King Kong Arena Mini Soccer',
-    address: 'Kawasan Danau Biru, Cisauk, Tangerang',
-    city: 'Tangerang',
-    category: 'sports',
-    supported_activities: ['futsal', 'mini_soccer'],
-    rate_hourly_min: 350000,
-    rate_hourly_max: 500000,
-    contact_whatsapp: '6281311223344',
-    maps_url: 'https://maps.google.com/?q=King+Kong+Arena',
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString()
-  }
-];
 
 const SPORT_FILTERS = ['Semua', 'Futsal', 'Badminton', 'Basket'] as const;
 const FACILITY_PREVIEW_COUNT = 3;
@@ -173,11 +115,12 @@ export default function VenuesScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const compact = width <= 355;
-  const listRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const listRef = useRef<FlatList<ApiVenue>>(null);
   const searchRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const [venues, setVenues] = useState<ApiVenue[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [selectedFilter, setSelectedFilter] = useState<(typeof SPORT_FILTERS)[number]>('Semua');
   const [searchQuery, setSearchQuery] = useState('');
@@ -211,17 +154,27 @@ export default function VenuesScreen({ navigation }: Props) {
     } else {
       setIsLoading(true);
     }
+    setErrorMessage(null);
 
     try {
       const data = await api.getVenues();
-      if (data && Array.isArray(data) && data.length > 0) {
-        setVenues(data);
-      } else {
-        setVenues(FALLBACK_VENUES);
+      setVenues(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      console.warn('[VenuesScreen] Gagal memuat venues dari API:', err);
+      const raw = String(err?.message || '').toLowerCase();
+      const friendlyMsg =
+        raw.includes('fetch failed') ||
+        raw.includes('network request failed') ||
+        raw.includes('unknownhost') ||
+        raw.includes('failed to fetch') ||
+        raw.includes('timed out') ||
+        raw.includes('network')
+          ? 'Koneksi internet terputus atau server belum terjangkau. Pastikan jaringan aktif lalu coba lagi.'
+          : 'Gagal memuat katalog venue. Silakan coba lagi.';
+      setErrorMessage(friendlyMsg);
+      if (!isRefresh) {
+        setVenues([]);
       }
-    } catch (err) {
-      console.warn('[VenuesScreen] Gagal memuat venues dari API, menggunakan fallback:', err);
-      setVenues(FALLBACK_VENUES);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -307,7 +260,7 @@ export default function VenuesScreen({ navigation }: Props) {
 
   const updateSearch = (query: string) => {
     setSearchQuery(query);
-    listRef.current?.scrollTo({ y: 0, animated: false });
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
   };
 
   const closeFacilities = () => setFacilityDetails(null);
@@ -364,7 +317,7 @@ export default function VenuesScreen({ navigation }: Props) {
                 style={styles.filterTarget}
                 onPress={() => {
                   setSelectedFilter(sport);
-                  listRef.current?.scrollTo({ y: 0, animated: false });
+                  listRef.current?.scrollToOffset({ offset: 0, animated: false });
                 }}
               >
                 <View style={[styles.filterChip, selected && styles.filterChipSelected]}>
@@ -376,13 +329,19 @@ export default function VenuesScreen({ navigation }: Props) {
         </View>
       </View>
 
-      <ScrollView
+      <FlatList
         ref={listRef}
         style={styles.scroll}
         contentContainerStyle={styles.catalog}
+        data={isLoading || errorMessage ? [] : filteredVenues}
+        keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
+        initialNumToRender={6}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -391,136 +350,146 @@ export default function VenuesScreen({ navigation }: Props) {
             colors={[THEME.colors.primary]}
           />
         }
-      >
-        {isLoading ? (
-          <View style={styles.catalogState} accessibilityLiveRegion="polite">
-            <ActivityIndicator color={THEME.colors.primary} />
-            <Text style={styles.stateDescription}>Memuat katalog venue...</Text>
-          </View>
-        ) : (
-          <>
+        ListHeaderComponent={
+          !isLoading && !errorMessage ? (
             <View style={styles.resultCount}>
               <Text style={styles.resultCountText} accessibilityLiveRegion="polite">
                 {filteredVenues.length} venue
               </Text>
               <View style={styles.resultRule} />
             </View>
+          ) : undefined
+        }
+        ItemSeparatorComponent={() => <View style={styles.venueSeparator} />}
+        ListEmptyComponent={
+          isLoading ? (
+            <View style={styles.catalogState} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={THEME.colors.primary} />
+              <Text style={styles.stateDescription}>Memuat katalog venue...</Text>
+            </View>
+          ) : errorMessage ? (
+            <View style={styles.catalogState}>
+              <Text style={styles.emptyTitle} accessibilityRole="header">Gagal memuat venue</Text>
+              <Text style={styles.stateDescription}>{errorMessage}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Coba lagi memuat venue"
+                onPress={() => fetchVenues()}
+                style={({ pressed }) => [styles.retryButton, pressed && styles.createButtonPressed]}
+              >
+                <Text style={styles.retryButtonText}>Coba Lagi</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.catalogState}>
+              <Text style={styles.emptyTitle} accessibilityRole="header">Venue belum ditemukan</Text>
+              <Text style={styles.stateDescription}>Coba nama atau area lain, atau ubah filter olahraga.</Text>
+            </View>
+          )
+        }
+        renderItem={({ item }) => {
+          const activities = item.supported_activities ?? [];
+          const facilities = getFacilities(activities);
+          const price = formatHourlyPrice(item.rate_hourly_min, item.rate_hourly_max);
+          const city = item.city || 'Tangerang';
 
-            {filteredVenues.length === 0 ? (
-              <View style={styles.catalogState}>
-                <Text style={styles.emptyTitle} accessibilityRole="header">Venue belum ditemukan</Text>
-                <Text style={styles.stateDescription}>Coba nama atau area lain, atau ubah filter olahraga.</Text>
+          return (
+            <BentoCard
+              accentColor={null}
+              padded={false}
+              style={[styles.venueCard, compact && styles.venueCardCompact]}
+            >
+              <View style={styles.venueMeta}>
+                <VenueCourt activities={activities} />
+                <View style={styles.sportInfo}>
+                  <Text style={styles.sportLabel}>{getSportLabel(activities)}</Text>
+                  <View style={styles.verification}>
+                    <VenueIcon name="verified" size={13} color={THEME.colors.success} />
+                    <Text style={styles.verificationText}>Terverifikasi</Text>
+                  </View>
+                </View>
+                <View style={styles.rating} accessible accessibilityLabel="Rating 4,9">
+                  <VenueIcon name="star" size={14} color={THEME.colors.primary} />
+                  <Text style={styles.ratingText}>4,9</Text>
+                </View>
               </View>
-            ) : (
-              <View style={styles.venueList}>
-                {filteredVenues.map((item) => {
-                  const activities = item.supported_activities ?? [];
-                  const facilities = getFacilities(activities);
-                  const price = formatHourlyPrice(item.rate_hourly_min, item.rate_hourly_max);
-                  const city = item.city || 'Tangerang';
 
-                  return (
-                    <BentoCard
-                      key={item.id}
-                      accentColor={null}
-                      padded={false}
-                      style={[styles.venueCard, compact && styles.venueCardCompact]}
-                    >
-                      <View style={styles.venueMeta}>
-                        <VenueCourt activities={activities} />
-                        <View style={styles.sportInfo}>
-                          <Text style={styles.sportLabel}>{getSportLabel(activities)}</Text>
-                          <View style={styles.verification}>
-                            <VenueIcon name="verified" size={13} color={THEME.colors.success} />
-                            <Text style={styles.verificationText}>Terverifikasi</Text>
-                          </View>
-                        </View>
-                        <View style={styles.rating} accessible accessibilityLabel="Rating 4,9">
-                          <VenueIcon name="star" size={14} color={THEME.colors.primary} />
-                          <Text style={styles.ratingText}>4,9</Text>
-                        </View>
-                      </View>
+              <Text style={styles.venueName} accessibilityRole="header">{item.name}</Text>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel={'Lokasi ' + item.name + ', ' + [item.address, city].filter(Boolean).join(', ')}
+                accessibilityHint="Buka Google Maps"
+                onPress={() => handleOpenMaps(item.name, item.maps_url)}
+                style={({ pressed }) => [styles.venueLocation, pressed && styles.pressed]}
+              >
+                <VenueIcon name="pin" size={15} />
+                <View style={styles.address}>
+                  <Text style={styles.addressText}>{item.address}</Text>
+                  <Text style={styles.cityText}>{city}</Text>
+                </View>
+                <VenueIcon name="arrow" size={15} color={THEME.colors.textMuted} />
+              </Pressable>
 
-                      <Text style={styles.venueName} accessibilityRole="header">{item.name}</Text>
-                      <Pressable
-                        accessibilityRole="link"
-                        accessibilityLabel={'Lokasi ' + item.name + ', ' + [item.address, city].filter(Boolean).join(', ')}
-                        accessibilityHint="Buka Google Maps"
-                        onPress={() => handleOpenMaps(item.name, item.maps_url)}
-                        style={({ pressed }) => [styles.venueLocation, pressed && styles.pressed]}
-                      >
-                        <VenueIcon name="pin" size={15} />
-                        <View style={styles.address}>
-                          <Text style={styles.addressText}>{item.address}</Text>
-                          <Text style={styles.cityText}>{city}</Text>
-                        </View>
-                        <VenueIcon name="arrow" size={15} color={THEME.colors.textMuted} />
-                      </Pressable>
-
-                      <View style={styles.facilities}>
-                        <Text style={styles.facilitySummary}>{facilities.slice(0, FACILITY_PREVIEW_COUNT).join(' · ')}</Text>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={'Lihat semua fasilitas ' + item.name}
-                          onPress={() => {
-                            Keyboard.dismiss();
-                            setFacilityDetails({ venue: item.name, items: facilities });
-                          }}
-                          style={({ pressed }) => [styles.facilitiesTarget, pressed && styles.pressed]}
-                        >
-                          <Text style={styles.facilityCount}>+{facilities.length - FACILITY_PREVIEW_COUNT}</Text>
-                        </Pressable>
-                      </View>
-
-                      <View style={[
-                        styles.venueFooter,
-                        compact && styles.venueFooterCompact,
-                        fontScale >= 1.5 && styles.venueFooterStacked
-                      ]}>
-                        <View style={styles.price}>
-                          <Text style={[styles.priceText, compact && styles.priceTextCompact]}>
-                            {price ?? 'Hubungi venue'}
-                          </Text>
-                          {price !== null && <Text style={styles.priceUnit}>per jam</Text>}
-                        </View>
-                        <View style={styles.actions}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={'Chat pengelola ' + item.name}
-                            onPress={() => handleOpenWhatsApp(item.name, item.contact_whatsapp)}
-                            style={({ pressed }) => [styles.iconTarget, styles.chatButton, pressed && styles.pressed]}
-                          >
-                            <VenueIcon name="chat" />
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={'Buat sesi di ' + item.name}
-                            onPress={() =>
-                              navigation.navigate('Create', {
-                                preselectedVenueId: item.id,
-                                preselectedVenueName: item.name,
-                                preselectedRate: item.rate_hourly_min
-                              })
-                            }
-                            style={({ pressed }) => [
-                              styles.createButton,
-                              compact && styles.createButtonCompact,
-                              pressed && styles.createButtonPressed
-                            ]}
-                          >
-                            <Text style={styles.createButtonText}>Buat sesi</Text>
-                            {!compact && <VenueIcon name="arrow" size={14} color={THEME.colors.textOnPrimary} />}
-                          </Pressable>
-                        </View>
-                      </View>
-                    </BentoCard>
-                  );
-                })}
+              <View style={styles.facilities}>
+                <Text style={styles.facilitySummary}>{facilities.slice(0, FACILITY_PREVIEW_COUNT).join(' · ')}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={'Lihat semua fasilitas ' + item.name}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setFacilityDetails({ venue: item.name, items: facilities });
+                  }}
+                  style={({ pressed }) => [styles.facilitiesTarget, pressed && styles.pressed]}
+                >
+                  <Text style={styles.facilityCount}>+{facilities.length - FACILITY_PREVIEW_COUNT}</Text>
+                </Pressable>
               </View>
-            )}
-          </>
-        )}
-      </ScrollView>
+
+              <View style={[
+                styles.venueFooter,
+                compact && styles.venueFooterCompact,
+                fontScale >= 1.5 && styles.venueFooterStacked
+              ]}>
+                <View style={styles.price}>
+                  <Text style={[styles.priceText, compact && styles.priceTextCompact]}>
+                    {price ?? 'Hubungi venue'}
+                  </Text>
+                  {price !== null && <Text style={styles.priceUnit}>per jam</Text>}
+                </View>
+                <View style={styles.actions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={'Chat pengelola ' + item.name}
+                    onPress={() => handleOpenWhatsApp(item.name, item.contact_whatsapp)}
+                    style={({ pressed }) => [styles.iconTarget, styles.chatButton, pressed && styles.pressed]}
+                  >
+                    <VenueIcon name="chat" />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={'Buat sesi di ' + item.name}
+                    onPress={() =>
+                      navigation.navigate('Create', {
+                        preselectedVenueId: item.id,
+                        preselectedVenueName: item.name,
+                        preselectedRate: item.rate_hourly_min
+                      })
+                    }
+                    style={({ pressed }) => [
+                      styles.createButton,
+                      compact && styles.createButtonCompact,
+                      pressed && styles.createButtonPressed
+                    ]}
+                  >
+                    <Text style={styles.createButtonText}>Buat sesi</Text>
+                    {!compact && <VenueIcon name="arrow" size={14} color={THEME.colors.textOnPrimary} />}
+                  </Pressable>
+                </View>
+              </View>
+            </BentoCard>
+          );
+        }}
+      />
 
       {facilityDetails && (
         <Modal transparent visible animationType="fade" onRequestClose={closeFacilities}>
@@ -704,8 +673,22 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: THEME.colors.border
   },
-  venueList: {
-    gap: GRID * 1.5
+  venueSeparator: {
+    height: GRID * 1.5
+  },
+  retryButton: {
+    marginTop: GRID,
+    minHeight: 40,
+    paddingHorizontal: GRID * 2,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  retryButtonText: {
+    ...THEME.typography.bodySmall,
+    fontFamily: THEME.typography.fonts.bold,
+    color: THEME.colors.textOnPrimary
   },
   venueCard: {
     padding: 14
