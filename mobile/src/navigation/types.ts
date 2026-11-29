@@ -5,7 +5,12 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 export type MainTabParamList = {
   Explore: undefined;
   MySessions: undefined;
-  Create: { preselectedVenueId?: string; preselectedVenueName?: string; preselectedRate?: number } | undefined;
+  Create: {
+    preselectedVenueId?: string;
+    preselectedVenueName?: string;
+    preselectedRate?: number;
+    preselectedCustomLocation?: string;
+  } | undefined;
   Venues: undefined;
   Profile: undefined;
 };

@@ -17,6 +17,7 @@ import { MainTabScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { BentoCard, CustomButton, InputForm, QuotaPips, StatusBadge } from '../components';
 import { api, ApiVenue } from '../services/api';
+import { requestUserLocation, reverseGeocodeLabel } from '../services/location';
 import { useAuthStore } from '../store/authStore';
 
 type Props = MainTabScreenProps<'Create'>;
@@ -318,6 +319,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const [isCustomVenue, setIsCustomVenue] = useState(false);
   const [customVenueName, setCustomVenueName] = useState('');
+  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
   const [selectedTime, setSelectedTime] = useState('19:00');
   const [customHour, setCustomHour] = useState('19');
@@ -410,6 +412,16 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     };
   }, [route.params?.preselectedVenueId, route.params?.preselectedRate]);
 
+  useEffect(() => {
+    const customLoc = route.params?.preselectedCustomLocation;
+    if (customLoc) {
+      setIsCustomVenue(true);
+      setSelectedVenueId(null);
+      setCustomVenueName(customLoc);
+      setTotalCost('0');
+    }
+  }, [route.params?.preselectedCustomLocation]);
+
   const showAlert = (
     type: AlertType,
     title: string,
@@ -489,6 +501,28 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   // Cost calculations
   const parsedCost = parseInt(totalCost, 10) || 0;
   const splitPerPerson = quota > 0 ? Math.round(parsedCost / quota) : 0;
+
+  const handleDetectCurrentLocation = async () => {
+    if (isDetectingLocation) return;
+    setIsDetectingLocation(true);
+    const result = await requestUserLocation();
+    if (result.status !== 'granted') {
+      setIsDetectingLocation(false);
+      setAlertConfig({
+        visible: true,
+        type: result.status === 'denied' ? 'warning' : 'info',
+        title: result.status === 'denied' ? 'Izin Lokasi Diperlukan' : 'Lokasi Tidak Tersedia',
+        message: result.message
+      });
+      return;
+    }
+
+    const label = await reverseGeocodeLabel(result.coords);
+    setIsDetectingLocation(false);
+    setCustomVenueName(
+      label ?? `Lokasi GPS (${result.coords.latitude.toFixed(4)}, ${result.coords.longitude.toFixed(4)})`
+    );
+  };
 
   // Selected venue object
   const selectedVenue = venuesList.find((v) => v.id === selectedVenueId);
@@ -1099,7 +1133,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         : 'Contoh: Lapangan RW 05 Meruya'
                     }
                   />
-                  {sport === 'MLBB' && (
+                  {sport === 'MLBB' ? (
                     <View style={styles.quickCustomRow}>
                       {['Online · Discord', 'Room Custom MLBB', 'Kafe / Basecamp'].map((preset) => (
                         <TouchableOpacity
@@ -1110,6 +1144,18 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                           <Text style={styles.quickCustomChipText}>{preset}</Text>
                         </TouchableOpacity>
                       ))}
+                    </View>
+                  ) : (
+                    <View style={styles.quickCustomRow}>
+                      <TouchableOpacity
+                        style={styles.quickCustomChip}
+                        disabled={isDetectingLocation}
+                        onPress={handleDetectCurrentLocation}
+                      >
+                        <Text style={[styles.quickCustomChipText, { color: THEME.colors.primary }]}>
+                          {isDetectingLocation ? 'Mendeteksi lokasi...' : 'Gunakan Lokasi Saat Ini'}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                   )}
                 </View>

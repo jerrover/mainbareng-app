@@ -36,6 +36,13 @@
           "photosPermission": "Mabar membutuhkan akses galeri agar kamu dapat memilih foto profil.",
           "cameraPermission": "Mabar membutuhkan akses kamera agar kamu dapat mengambil foto profil."
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Izinkan Mabar mengakses lokasi Anda untuk mengurutkan venue olahraga terdekat dan mengisi lokasi sesi.",
+          "isAndroidForegroundServiceEnabled": false
+        }
       ]
     ]
   }

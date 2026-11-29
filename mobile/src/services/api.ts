@@ -72,6 +72,10 @@ export interface ApiVenue {
   rate_hourly_max: number;
   contact_whatsapp: string;
   maps_url: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  source?: 'mabar' | 'osm';
+  is_verified?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -202,6 +206,71 @@ export const api = {
     }
     const json = await res.json();
     return json.data || [];
+  },
+
+  async getNearbyVenues(lat: number, lng: number, radius = 5000): Promise<ApiVenue[]> {
+    try {
+      const qs = `?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}&radius=${encodeURIComponent(radius)}`;
+      const res = await fetch(`${BASE_URL}/api/venues/nearby${qs}`);
+      if (res.ok) {
+        const json = await res.json();
+        return Array.isArray(json.data) ? json.data : [];
+      }
+      if (res.status !== 404) {
+        return [];
+      }
+    } catch {
+      return [];
+    }
+
+    // Fallback when backend route is not yet deployed on BASE_URL (e.g. pre-merge Expo Go testing)
+    try {
+      const query = `[out:json][timeout:10];(node["leisure"~"^(sports_centre|pitch|stadium)$"]["name"](around:${radius},${lat},${lng});way["leisure"~"^(sports_centre|pitch|stadium)$"]["name"](around:${radius},${lat},${lng});node["sport"~"^(futsal|soccer|badminton|basketball)$"]["name"](around:${radius},${lat},${lng});way["sport"~"^(futsal|soccer|badminton|basketball)$"]["name"](around:${radius},${lat},${lng}););out center 25;`;
+      const osmRes = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: `data=${encodeURIComponent(query)}`
+      });
+      if (!osmRes.ok) return [];
+      const osmJson = await osmRes.json();
+      const elements = Array.isArray(osmJson?.elements) ? osmJson.elements : [];
+      const seen = new Set<string>();
+      const results: ApiVenue[] = [];
+      for (const el of elements) {
+        const name = el?.tags?.name?.trim();
+        const elLat = el?.lat ?? el?.center?.lat;
+        const elLng = el?.lon ?? el?.center?.lon;
+        if (!name || typeof elLat !== 'number' || typeof elLng !== 'number') continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const rawSport = String(el.tags?.sport || '').toLowerCase();
+        const acts = rawSport
+          ? rawSport.split(/[;,]/).map((s: string) => s.trim()).filter(Boolean)
+          : ['sports'];
+        results.push({
+          id: `osm-${el.type}-${el.id}`,
+          name,
+          address: el.tags?.['addr:street'] || el.tags?.['addr:suburb'] || 'Lokasi dari OpenStreetMap',
+          city: el.tags?.['addr:city'] || el.tags?.['addr:suburb'] || 'Sekitar Anda',
+          category: 'sports',
+          supported_activities: acts,
+          rate_hourly_min: 0,
+          rate_hourly_max: 0,
+          contact_whatsapp: '',
+          maps_url: `https://www.google.com/maps/search/?api=1&query=${elLat},${elLng}`,
+          latitude: elLat,
+          longitude: elLng,
+          source: 'osm',
+          is_verified: false,
+          created_at: '',
+          updated_at: ''
+        });
+      }
+      return results;
+    } catch {
+      return [];
+    }
   },
 
   async createSession(payload: CreateSessionPayload): Promise<ApiSession> {
