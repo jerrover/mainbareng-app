@@ -9,7 +9,9 @@ import {
   useWindowDimensions,
   Modal,
   Pressable,
-  TextInput
+  TextInput,
+  Image,
+  Linking
 } from 'react-native';
 import { CompositeScreenProps } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -23,6 +25,7 @@ import { supabase } from '../services/supabase';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import RadarChart from '../components/RadarChart';
 import { api, ApiAnonymousReview, ApiCreditTransaction, ApiOvrProfile } from '../services/api';
+import { AvatarPickSource, pickAndUploadAvatar, removeAvatar } from '../services/avatarUpload';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Profile'>,
@@ -32,6 +35,7 @@ type Props = CompositeScreenProps<
 interface UserProfileData {
   fullName: string;
   email: string;
+  avatarUrl: string | null;
   creditScore: number;
   totalSessions: number;
   showUpRate: string;
@@ -170,6 +174,9 @@ export default function ProfileScreen({ navigation }: Props) {
 
   // Activity Profile Editor Bottom Sheet
   const [isActivitySheetOpen, setIsActivitySheetOpen] = useState(false);
+  const [isAvatarSheetOpen, setIsAvatarSheetOpen] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [avatarImageFailed, setAvatarImageFailed] = useState(false);
   const [editSport, setEditSport] = useState<(typeof SPORT_OPTIONS)[number]>('futsal');
   const [editLevel, setEditLevel] = useState<'Beginner' | 'Intermediate' | 'Advanced'>('Intermediate');
   const [editRole, setEditRole] = useState('Pivot');
@@ -233,7 +240,7 @@ export default function ProfileScreen({ navigation }: Props) {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('full_name, email, credit_score, total_sessions_completed, show_up_rate')
+        .select('full_name, email, avatar_url, credit_score, total_sessions_completed, show_up_rate')
         .eq('id', user.id)
         .maybeSingle();
 
@@ -247,9 +254,11 @@ export default function ProfileScreen({ navigation }: Props) {
         user.email?.split('@')[0] ||
         'Pemain Mabar';
 
+      setAvatarImageFailed(false);
       setProfileData({
         fullName: resolvedName,
         email: data?.email || user.email || '',
+        avatarUrl: data?.avatar_url || null,
         creditScore: data?.credit_score ?? 100,
         totalSessions: data?.total_sessions_completed ?? 0,
         showUpRate: `${data?.show_up_rate ?? 100}%`
@@ -398,6 +407,56 @@ export default function ProfileScreen({ navigation }: Props) {
     }
   };
 
+  const handlePickAvatar = async (source: AvatarPickSource) => {
+    if (!user?.id || isUploadingAvatar) return;
+    setIsAvatarSheetOpen(false);
+    setIsUploadingAvatar(true);
+
+    try {
+      const res = await pickAndUploadAvatar(source, user.id);
+      if (res.ok) {
+        setAvatarImageFailed(false);
+        setProfileData((prev) => (prev ? { ...prev, avatarUrl: res.avatarUrl } : prev));
+        showAlert('Foto Profil Diperbarui', 'Foto profil baru kamu berhasil disimpan.', 'success');
+      } else if (!res.canceled) {
+        if (res.permissionDenied && !res.canAskAgain) {
+          showAlert(
+            'Izin Diperlukan',
+            res.reason,
+            'warning',
+            () => {
+              Linking.openSettings();
+            },
+            'Buka Pengaturan'
+          );
+        } else {
+          showAlert('Akses Ditolak', res.reason, 'warning');
+        }
+      }
+    } catch (err: any) {
+      showAlert('Gagal Unggah Foto', err?.message || 'Coba ulangi beberapa saat lagi.', 'error');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!user?.id || isUploadingAvatar) return;
+    setIsAvatarSheetOpen(false);
+    setIsUploadingAvatar(true);
+
+    try {
+      await removeAvatar();
+      setAvatarImageFailed(false);
+      setProfileData((prev) => (prev ? { ...prev, avatarUrl: null } : prev));
+      showAlert('Foto Dihapus', 'Foto profil dikembalikan ke inisial nama.', 'info');
+    } catch (err: any) {
+      showAlert('Gagal Menghapus Foto', err?.message || 'Coba ulangi beberapa saat lagi.', 'error');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
   const handleSignOut = () => {
     showAlert(
       'Konfirmasi Keluar',
@@ -528,9 +587,49 @@ export default function ProfileScreen({ navigation }: Props) {
 
           <View style={styles.heroTop}>
             <View style={styles.heroIdentity}>
-              <View style={styles.avatarRing}>
-                <Text style={styles.avatarText}>{getInitials(name)}</Text>
-              </View>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setIsAvatarSheetOpen(true)}
+                disabled={isUploadingAvatar}
+                style={styles.avatarButton}
+                accessibilityRole="button"
+                accessibilityLabel="Ubah foto profil"
+              >
+                <View style={styles.avatarRing}>
+                  {profileData?.avatarUrl && !avatarImageFailed ? (
+                    <Image
+                      source={{ uri: profileData.avatarUrl }}
+                      style={styles.avatarImage}
+                      onError={() => setAvatarImageFailed(true)}
+                    />
+                  ) : (
+                    <Text style={styles.avatarText}>{getInitials(name)}</Text>
+                  )}
+                  {isUploadingAvatar && (
+                    <View style={styles.avatarLoadingOverlay}>
+                      <ActivityIndicator size="small" color={THEME.colors.primary} />
+                    </View>
+                  )}
+                </View>
+                <View style={styles.avatarCameraBadge}>
+                  <Svg width={10} height={10} viewBox="0 0 24 24" fill="none">
+                    <Path
+                      d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                      stroke={THEME.colors.primary}
+                      strokeWidth={2.2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <Circle
+                      cx={12}
+                      cy={13}
+                      r={4}
+                      stroke={THEME.colors.primary}
+                      strokeWidth={2.2}
+                    />
+                  </Svg>
+                </View>
+              </TouchableOpacity>
               <View style={styles.heroNameBlock}>
                 <Text style={styles.heroName} numberOfLines={1}>
                   {name}
@@ -1000,6 +1099,95 @@ export default function ProfileScreen({ navigation }: Props) {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Bottom Sheet: Pilih Sumber Foto Profil */}
+      <Modal
+        visible={isAvatarSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsAvatarSheetOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setIsAvatarSheetOpen(false)}>
+          <Pressable
+            style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Foto Profil</Text>
+            <Text style={styles.avatarSheetSubtitle}>
+              Pilih sumber foto untuk tampil di profil & lobby mabar
+            </Text>
+
+            <View style={styles.avatarActionList}>
+              <TouchableOpacity
+                style={styles.avatarActionRow}
+                activeOpacity={0.85}
+                onPress={() => handlePickAvatar('camera')}
+              >
+                <View style={styles.avatarActionIconWrap}>
+                  <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                    <Path
+                      d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                      stroke={THEME.colors.primary}
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <Circle cx={12} cy={13} r={4} stroke={THEME.colors.primary} strokeWidth={2} />
+                  </Svg>
+                </View>
+                <View style={styles.avatarActionTextWrap}>
+                  <Text style={styles.avatarActionTitle}>Ambil Foto (Kamera)</Text>
+                  <Text style={styles.avatarActionDesc}>Jepret langsung dari kamera HP</Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.avatarActionRow}
+                activeOpacity={0.85}
+                onPress={() => handlePickAvatar('library')}
+              >
+                <View style={styles.avatarActionIconWrap}>
+                  <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                    <Rect
+                      x={3}
+                      y={3}
+                      width={18}
+                      height={18}
+                      rx={2}
+                      ry={2}
+                      stroke={THEME.colors.primary}
+                      strokeWidth={2}
+                    />
+                    <Circle cx={8.5} cy={8.5} r={1.5} stroke={THEME.colors.primary} strokeWidth={2} />
+                    <Polyline
+                      points="21 15 16 10 5 21"
+                      stroke={THEME.colors.primary}
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </Svg>
+                </View>
+                <View style={styles.avatarActionTextWrap}>
+                  <Text style={styles.avatarActionTitle}>Pilih dari Galeri</Text>
+                  <Text style={styles.avatarActionDesc}>Gunakan foto yang tersimpan di perangkat</Text>
+                </View>
+              </TouchableOpacity>
+
+              {profileData?.avatarUrl && (
+                <TouchableOpacity
+                  style={styles.sheetDeleteBtn}
+                  activeOpacity={0.85}
+                  onPress={handleRemoveAvatar}
+                >
+                  <Text style={styles.sheetDeleteBtnText}>Hapus Foto Profil</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1091,11 +1279,42 @@ const styles = StyleSheet.create({
     gap: 12,
     flex: 1
   },
+  avatarButton: {
+    position: 'relative'
+  },
   avatarRing: {
     width: 52,
     height: 52,
     borderRadius: 26,
     backgroundColor: THEME.colors.card,
+    borderWidth: 1.5,
+    borderColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden'
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%'
+  },
+  avatarLoadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(10, 11, 14, 0.65)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#12141A',
     borderWidth: 1.5,
     borderColor: THEME.colors.primary,
     alignItems: 'center',
@@ -1105,6 +1324,54 @@ const styles = StyleSheet.create({
     fontFamily: THEME.typography.fonts.extraBold,
     fontSize: 16,
     color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  avatarSheetSubtitle: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 12.5,
+    color: THEME.colors.textMuted,
+    marginTop: 4,
+    marginBottom: 16,
+    includeFontPadding: false
+  },
+  avatarActionList: {
+    gap: 10
+  },
+  avatarActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#141720',
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12
+  },
+  avatarActionIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: 'rgba(213, 255, 64, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(213, 255, 64, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  avatarActionTextWrap: {
+    flex: 1
+  },
+  avatarActionTitle: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13.5,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  avatarActionDesc: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 11.5,
+    color: THEME.colors.textMuted,
+    marginTop: 3,
     includeFontPadding: false
   },
   heroNameBlock: {

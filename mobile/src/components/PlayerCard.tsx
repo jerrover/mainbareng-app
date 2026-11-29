@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,8 @@ import {
   TouchableOpacity,
   StyleProp,
   ViewStyle,
-  Platform
+  Platform,
+  Image
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { THEME } from '../theme';
@@ -15,6 +16,7 @@ import { getPointGrade } from './RadarChart';
 export interface PlayerCardProps {
   slot: number;
   name: string;
+  avatarUrl?: string | null;
   role: string;
   ovr: number;
   creditScore: number;
@@ -28,6 +30,7 @@ export interface PlayerCardProps {
 export default function PlayerCard({
   slot,
   name,
+  avatarUrl,
   role,
   ovr,
   creditScore,
@@ -37,6 +40,11 @@ export default function PlayerCard({
   onPress,
   style
 }: PlayerCardProps) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [avatarUrl]);
   const isTeamA = team === 'A';
   const isTeamB = team === 'B';
   const teamColor = isTeamA ? '#38BDF8' : isTeamB ? '#F43F5E' : '#8A94A6';
@@ -80,7 +88,15 @@ export default function PlayerCard({
       {/* Top Row: Avatar (Left) vs Sculptural OVR (Right) */}
       <View style={styles.topRow}>
         <View style={[styles.avatar, { borderColor: avatarRing }]}>
-          <Text style={[styles.avatarText, { color: teamColor }]}>{initials}</Text>
+          {avatarUrl && !imageFailed ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              style={styles.avatarImage}
+              onError={() => setImageFailed(true)}
+            />
+          ) : (
+            <Text style={[styles.avatarText, { color: teamColor }]}>{initials}</Text>
+          )}
         </View>
 
         <View style={styles.ovrBlock}>
@@ -186,7 +202,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#1B1F2B',
     borderWidth: 1.5,
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    overflow: 'hidden'
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%'
   },
   avatarText: {
     fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif-medium',

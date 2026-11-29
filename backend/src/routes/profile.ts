@@ -87,8 +87,8 @@ profileRouter.put('/me', async (c) => {
     if (typeof phone_number === 'string') {
       updates.phone_number = phone_number.trim();
     }
-    if (typeof avatar_url === 'string') {
-      updates.avatar_url = avatar_url.trim();
+    if (avatar_url === null || typeof avatar_url === 'string') {
+      updates.avatar_url = avatar_url === null ? null : avatar_url.trim() || null;
     }
 
     const { data, error } = await supabase

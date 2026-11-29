@@ -34,6 +34,7 @@ interface Player {
   userId?: string;
   slot: number;
   name: string;
+  avatarUrl?: string | null;
   role: string;
   ovr: number;
   karma: number;
@@ -228,7 +229,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
         // Ambil detail sesi dari Supabase
         const { data: sessionData, error: sessErr } = await supabase
           .from('sessions')
-          .select('*, profiles:host_id(full_name, credit_score), venues(*)')
+          .select('*, profiles:host_id(full_name, credit_score, avatar_url), venues(*)')
           .eq('id', targetId)
           .maybeSingle();
 
@@ -248,7 +249,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
         const { data: partData, error: partErr } = await supabase
           .from('session_participants')
           .select(
-            'id, session_id, user_id, slot_number, assigned_team, attendance_status, profiles:user_id(id, full_name, credit_score)'
+            'id, session_id, user_id, slot_number, assigned_team, attendance_status, profiles:user_id(id, full_name, credit_score, avatar_url)'
           )
           .eq('session_id', targetId)
           .neq('attendance_status', 'CANCELLED')
@@ -276,6 +277,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
               userId: p.user_id,
               slot: p.slot_number || 1,
               name: resolvedName,
+              avatarUrl: p.profiles?.avatar_url || null,
               role: isHost ? 'Host / Kapten' : 'Flex Player',
               ovr,
               karma,
@@ -295,6 +297,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
               slot: 1,
               userId: sessionData.host_id,
               name: hostName,
+              avatarUrl: sessionData.profiles?.avatar_url || null,
               role: 'Host / Kapten',
               ovr: 88,
               karma: hostKarma,
@@ -945,6 +948,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                     <PlayerCard
                       slot={player.slot}
                       name={player.name}
+                      avatarUrl={player.avatarUrl}
                       role={player.role}
                       ovr={player.ovr}
                       creditScore={player.karma}
