@@ -18,14 +18,6 @@ interface ResetPageParams {
   errorDescription?: string | null;
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export function renderResetPasswordPage({
   accessToken,
   refreshToken,
