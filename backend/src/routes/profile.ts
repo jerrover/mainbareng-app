@@ -6,6 +6,57 @@ import { calculateOvrProfile } from '../services/ovrCalculator';
 export const profileRouter = new Hono<{ Variables: AuthVariables }>();
 
 // Apply auth middleware to all profile routes
+/**
+ * POST /api/profile/reset-password
+ * Dipakai halaman web /auth/reset-password. Tidak memakai bearer token biasa:
+ * menerima access_token & refresh_token hasil recovery Supabase, memasang sesi
+ * sementara, lalu memperbarui kata sandi.
+ */
+profileRouter.post('/reset-password', async (c) => {
+  let body: { access_token?: string; refresh_token?: string; password?: string };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ success: false, error: 'Payload JSON tidak valid.' }, 400);
+  }
+
+  const { access_token, refresh_token, password } = body;
+
+  if (!access_token || !refresh_token) {
+    return c.json({ success: false, error: 'Token pemulihan tidak lengkap.' }, 400);
+  }
+  if (!password || password.length < 8) {
+    return c.json({ success: false, error: 'Kata sandi minimal 8 karakter.' }, 400);
+  }
+
+  try {
+    const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+      access_token,
+      refresh_token
+    });
+
+    if (sessionError || !sessionData?.session) {
+      return c.json(
+        { success: false, error: 'Sesi pemulihan tidak valid atau sudah kedaluwarsa.' },
+        401
+      );
+    }
+
+    const { error: updateError } = await supabase.auth.admin.updateUserById(
+      sessionData.session.user.id,
+      { password }
+    );
+
+    if (updateError) {
+      return c.json({ success: false, error: updateError.message }, 400);
+    }
+
+    return c.json({ success: true, message: 'Kata sandi berhasil diperbarui.' });
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message || 'Gagal memperbarui kata sandi.' }, 500);
+  }
+});
+
 profileRouter.use('*', authMiddleware);
 
 // GET /api/profile/me - Get current user's profile and credit score status (FR-01, FR-02)

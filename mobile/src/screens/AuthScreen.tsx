@@ -13,6 +13,7 @@ import {
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import CustomButton from '../components/CustomButton';
+import ForgotPasswordSheet from '../components/ForgotPasswordSheet';
 import { THEME } from '../theme';
 import { RootStackParamList } from '../navigation/types';
 import { supabase } from '../services/supabase';
@@ -28,6 +29,7 @@ export default function AuthScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const initialMode = route?.params?.initialMode;
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
+  const [isForgotOpen, setIsForgotOpen] = useState(false);
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -284,9 +286,7 @@ export default function AuthScreen({ route, navigation }: Props) {
                   <Pressable
                     accessibilityRole="button"
                     hitSlop={GRID}
-                    onPress={() =>
-                      showAlert('Reset Kata Sandi', 'Fitur reset kata sandi via email segera hadir di pembaruan berikutnya.', 'info')
-                    }
+                    onPress={() => setIsForgotOpen(true)}
                     style={({ pressed }) => pressed && styles.pressed}
                   >
                     <Text style={styles.forgotLink}>Lupa kata sandi?</Text>
@@ -337,6 +337,19 @@ export default function AuthScreen({ route, navigation }: Props) {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ForgotPasswordSheet
+        visible={isForgotOpen}
+        onClose={() => setIsForgotOpen(false)}
+        onSent={(sentTo) => {
+          setIsForgotOpen(false);
+          showAlert(
+            'Cek Email Kamu',
+            `Tautan reset sudah dikirim ke ${sentTo}. Buka tautannya untuk membuat kata sandi baru.`,
+            'success'
+          );
+        }}
+      />
 
       <CustomAlertModal
         visible={modalConfig.visible}

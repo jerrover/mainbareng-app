@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { View, ActivityIndicator } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, ActivityIndicator, Linking } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import {
   Sora_700Bold,
   Sora_800ExtraBold
 } from '@expo-google-fonts/sora';
-import RootNavigator from './src/navigation/RootNavigator';
+import RootNavigator, { navigationRef } from './src/navigation/RootNavigator';
 import { supabase } from './src/services/supabase';
 import { useAuthStore } from './src/store/authStore';
 import { THEME } from './src/theme';
@@ -53,6 +53,53 @@ export default function App() {
     };
   }, [setSession]);
 
+  // 3. Deep link handler: mabar://reset-password dari email Supabase
+  // detectSessionInUrl dimatikan di client, jadi token recovery di URL fragment
+  // harus diproses manual lewat setSession() sebelum updateUser() bisa dipakai.
+  useEffect(() => {
+    let cancelled = false;
+
+    const handleRecoveryUrl = async (url?: string | null) => {
+      if (!url || cancelled) return;
+      if (!url.includes('reset-password')) return;
+
+      const fragment = url.split('#')[1] ?? url.split('?')[1] ?? '';
+      const params = new URLSearchParams(fragment);
+      const accessToken = params.get('access_token');
+      const refreshToken = params.get('refresh_token');
+      const type = params.get('type');
+
+      if (accessToken && refreshToken) {
+        try {
+          await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken
+          });
+        } catch (err) {
+          console.warn('[Mabar App] Gagal memasang sesi recovery:', err);
+        }
+      } else if (type === 'recovery') {
+        console.warn('[Mabar App] Tautan recovery tanpa token; sesi mungkin kedaluwarsa.');
+      }
+
+      if (cancelled) return;
+      if (navigationRef.isReady()) {
+        navigationRef.navigate('ResetPassword');
+      }
+    };
+
+    Linking.getInitialURL().then(handleRecoveryUrl).catch(() => {});
+
+    const sub = Linking.addEventListener('url', (event) => {
+      void handleRecoveryUrl(event.url);
+    });
+
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
+  }, []);
+
   if (!fontsLoaded || isAuthLoading) {
     return (
       <View
@@ -72,7 +119,7 @@ export default function App() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <StatusBar style="light" />
-        <NavigationContainer>
+        <NavigationContainer ref={navigationRef}>
           <RootNavigator />
         </NavigationContainer>
       </QueryClientProvider>

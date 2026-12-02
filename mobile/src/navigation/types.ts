@@ -20,6 +20,7 @@ export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   Auth: { initialMode?: 'signin' | 'signup' } | undefined;
   Lobby: { sessionId?: string; sessionTitle?: string };
+  ResetPassword: undefined;
 };
 
 export type RootStackScreenProps<T extends keyof RootStackParamList> =
