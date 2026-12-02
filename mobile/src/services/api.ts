@@ -1,6 +1,9 @@
 import { supabase } from './supabase';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'https://mainbareng-app.vercel.app';
+export const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL || 'https://mainbareng-app.vercel.app';
+
+const BASE_URL = API_BASE_URL;
 
 export interface ApiProfile {
   id: string;

@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { loadPreferences } from './preferences';
 
 const REMINDER_CHANNEL_ID = 'mabar-reminders';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -26,17 +25,12 @@ export async function ensureNotificationPermission(): Promise<NotificationPermis
     return { granted: false, canAskAgain: false, channelReady: false };
   }
 
-  const prefs = await loadPreferences();
   let channelReady = false;
   if (Platform.OS === 'android') {
     try {
       await Notifications.setNotificationChannelAsync(REMINDER_CHANNEL_ID, {
         name: 'Pengingat Sesi Mabar',
-        importance: Notifications.AndroidImportance.HIGH,
-        // Preferensi "Getar Saat Notifikasi" benar-benar dipakai di sini.
-        enableVibrate: prefs.hapticFeedback,
-        vibrationPattern: prefs.hapticFeedback ? [0, 250, 250, 250] : undefined,
-        sound: prefs.hapticFeedback ? 'default' : null
+        importance: Notifications.AndroidImportance.HIGH
       });
       channelReady = true;
     } catch (err) {
@@ -116,7 +110,6 @@ async function scheduleStageIfNeeded(
 
 export async function scheduleSessionReminder(session: ReminderSessionInput): Promise<void> {
   if (Platform.OS === 'web' || !session.sessionId) return;
-  if (!(await loadPreferences()).remindersEnabled) return;
 
   const perm = await ensureNotificationPermission();
   if (!perm.granted) return;
@@ -159,18 +152,6 @@ export async function scheduleSessionReminder(session: ReminderSessionInput): Pr
 
 export async function syncSessionReminders(activeSessions: ReminderSessionInput[]): Promise<void> {
   if (Platform.OS === 'web') return;
-
-  const prefs = await loadPreferences();
-  if (!prefs.remindersEnabled) {
-    // Pengingat dimatikan: bersihkan jadwal lama supaya tidak ada notifikasi nyasar.
-    const scheduled = await Notifications.getAllScheduledNotificationsAsync().catch(() => []);
-    await Promise.all(
-      scheduled.map((req) =>
-        Notifications.cancelScheduledNotificationAsync(req.identifier).catch(() => {})
-      )
-    );
-    return;
-  }
 
   const perm = await ensureNotificationPermission();
   if (!perm.granted) return;
@@ -227,44 +208,5 @@ export async function cancelSessionReminder(sessionId: string): Promise<void> {
     );
   } catch (err) {
     console.warn('[Notifications] Failed to cancel reminder:', err);
-  }
-}
-
-/**
- * Kirim notifikasi tes instan (delay 2 detik) untuk membuktikan izin,
- * channel, dan getar benar-benar bekerja di perangkat ini.
- */
-export async function sendTestNotification(haptic: boolean = true): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
-  try {
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Tes Notifikasi Mabar',
-        body: haptic
-          ? 'Kalau kamu lihat ini + HP bergetar, pengingat sesi siap dipakai.'
-          : 'Kalau kamu lihat ini, pengingat sesi siap dipakai (getar dimatikan).',
-        sound: haptic ? 'default' : undefined,
-        data: { sessionId: 'test', stage: 'test' }
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds: 2
-      }
-    });
-    return true;
-  } catch (err) {
-    console.warn('[Notifications] Test notification failed:', err);
-    return false;
-  }
-}
-
-/** Jumlah pengingat yang sedang terjadwal di perangkat (untuk verifikasi cepat). */
-export async function getScheduledReminderCount(): Promise<number> {
-  if (Platform.OS === 'web') return 0;
-  try {
-    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-    return scheduled.filter((req) => req.content.data?.stage !== 'test').length;
-  } catch {
-    return 0;
   }
 }

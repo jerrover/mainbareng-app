@@ -13,19 +13,7 @@ import Constants from 'expo-constants';
 import { THEME } from '../theme';
 import CustomButton from './CustomButton';
 import InputForm from './InputForm';
-import SwitchToggle from './SwitchToggle';
 import { api } from '../services/api';
-import {
-  DEFAULT_PREFERENCES,
-  AppPreferences,
-  loadPreferences,
-  savePreferences
-} from '../services/preferences';
-import {
-  ensureNotificationPermission,
-  sendTestNotification,
-  getScheduledReminderCount
-} from '../services/notifications';
 
 export interface SettingsSheetProps {
   visible: boolean;
@@ -53,11 +41,6 @@ export default function SettingsSheet({
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const [prefs, setPrefs] = useState<AppPreferences>(DEFAULT_PREFERENCES);
-  const [prefsLoaded, setPrefsLoaded] = useState(false);
-  const [permissionBlocked, setPermissionBlocked] = useState<string | null>(null);
-  const [testResult, setTestResult] = useState<string | null>(null);
-  const [scheduledCount, setScheduledCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -65,11 +48,6 @@ export default function SettingsSheet({
     setPhone(initialPhone);
     setSaveState('idle');
     setSaveError(null);
-    setPermissionBlocked(null);
-    loadPreferences().then((p) => {
-      setPrefs(p);
-      setPrefsLoaded(true);
-    });
   }, [visible, initialName, initialPhone]);
 
   const nameChanged = name.trim() !== initialName.trim();
@@ -92,54 +70,6 @@ export default function SettingsSheet({
       setSaveState('error');
       setSaveError(err?.message || 'Gagal menyimpan profil.');
     }
-  };
-
-  const updatePrefs = async (patch: Partial<AppPreferences>) => {
-    const next = { ...prefs, ...patch };
-    setPrefs(next);
-    await savePreferences(next);
-  };
-
-  const handleToggleReminders = async (next: boolean) => {
-    setPermissionBlocked(null);
-    if (!next) {
-      await updatePrefs({ remindersEnabled: false });
-      return;
-    }
-    const perm = await ensureNotificationPermission();
-    if (!perm.granted) {
-      setPermissionBlocked(
-        perm.canAskAgain
-          ? 'Izin notifikasi belum diberikan. Coba lagi dan pilih "Izinkan".'
-          : 'Izin notifikasi diblokir. Aktifkan lewat Pengaturan HP → Aplikasi → Mabar → Notifikasi.'
-      );
-      return;
-    }
-    await updatePrefs({ remindersEnabled: true });
-  };
-
-  const handleSendTestNotification = async () => {
-    setTestResult(null);
-    const perm = await ensureNotificationPermission();
-    if (!perm.granted) {
-      setPermissionBlocked(
-        perm.canAskAgain
-          ? 'Izin notifikasi belum diberikan. Coba lagi dan pilih "Izinkan".'
-          : 'Izin notifikasi diblokir. Aktifkan lewat Pengaturan HP → Aplikasi → Mabar → Notifikasi.'
-      );
-      return;
-    }
-    const ok = await sendTestNotification(prefs.hapticFeedback);
-    setTestResult(
-      ok
-        ? 'Notifikasi tes dikirim. Cek notifikasi HP kamu sekarang.'
-        : 'Gagal mengirim notifikasi tes di perangkat ini.'
-    );
-    setScheduledCount(await getScheduledReminderCount());
-  };
-
-  const refreshScheduledCount = async () => {
-    setScheduledCount(await getScheduledReminderCount());
   };
 
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
@@ -213,78 +143,6 @@ export default function SettingsSheet({
               />
             </View>
 
-            <Text style={styles.sectionLabel}>NOTIFIKASI</Text>
-            <View style={styles.card}>
-              {!prefsLoaded ? (
-                <View style={styles.loadingRow}>
-                  <ActivityIndicator size="small" color={THEME.colors.primary} />
-                  <Text style={styles.loadingText}>Memuat preferensi…</Text>
-                </View>
-              ) : (
-                <>
-                  <View style={styles.row}>
-                    <View style={styles.rowText}>
-                      <Text style={styles.rowTitle}>Pengingat Sesi</Text>
-                      <Text style={styles.rowSubtitle}>
-                        Notifikasi otomatis sebelum sesi dimulai.
-                      </Text>
-                    </View>
-                    <SwitchToggle
-                      value={prefs.remindersEnabled}
-                      onValueChange={handleToggleReminders}
-                      accessibilityLabel="Pengingat sesi"
-                    />
-                  </View>
-
-                  <View style={styles.divider} />
-
-                  <View style={styles.row}>
-                    <View style={styles.rowText}>
-                      <Text style={styles.rowTitle}>Getar Saat Notifikasi</Text>
-                      <Text style={styles.rowSubtitle}>
-                        Android saja. iOS mengikuti pengaturan sistem.
-                      </Text>
-                    </View>
-                    <SwitchToggle
-                      value={prefs.hapticFeedback}
-                      onValueChange={(v) => updatePrefs({ hapticFeedback: v })}
-                      accessibilityLabel="Getar saat notifikasi"
-                    />
-                  </View>
-
-                  {permissionBlocked ? (
-                    <Text style={styles.warningText}>{permissionBlocked}</Text>
-                  ) : null}
-
-                  <View style={styles.divider} />
-
-                  <View style={styles.testRow}>
-                    <TouchableOpacity
-                      style={styles.testBtn}
-                      onPress={handleSendTestNotification}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.testBtnText}>Kirim Notifikasi Tes</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.testBtnGhost}
-                      onPress={refreshScheduledCount}
-                      accessibilityRole="button"
-                    >
-                      <Text style={styles.testBtnGhostText}>Cek Jadwal</Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  {scheduledCount !== null ? (
-                    <Text style={styles.testHint}>
-                      {scheduledCount} pengingat terjadwal di perangkat ini.
-                    </Text>
-                  ) : null}
-                  {testResult ? <Text style={styles.testHint}>{testResult}</Text> : null}
-                </>
-              )}
-            </View>
-
             <Text style={styles.sectionLabel}>TENTANG</Text>
             <View style={styles.card}>
               <View style={styles.infoRow}>
@@ -298,10 +156,6 @@ export default function SettingsSheet({
               </View>
             </View>
 
-            <Text style={styles.note}>
-              Data profil disimpan di server Mabar. Pengaturan notifikasi disimpan di perangkat
-              ini.
-            </Text>
           </ScrollView>
         </View>
       </View>

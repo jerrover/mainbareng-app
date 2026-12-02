@@ -13,6 +13,7 @@ import { THEME } from '../theme';
 import CustomButton from './CustomButton';
 import InputForm from './InputForm';
 import { supabase } from '../services/supabase';
+import { API_BASE_URL } from '../services/api';
 
 export interface ForgotPasswordSheetProps {
   visible: boolean;
@@ -56,7 +57,10 @@ export default function ForgotPasswordSheet({
     setError(null);
     try {
       const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmed, {
-        redirectTo: 'mabar://reset-password'
+        // Harus halaman web, bukan `mabar://`: custom scheme hanya hidup di dev
+        // build, dan Expo Go tidak bisa membukanya. Halaman web ini yang lalu
+        // menawarkan tombol "Buka Aplikasi Mabar".
+        redirectTo: `${API_BASE_URL}/auth/reset-password`
       });
       if (sbError) throw sbError;
       onSent(trimmed);
