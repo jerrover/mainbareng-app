@@ -21,7 +21,11 @@ import {
   loadPreferences,
   savePreferences
 } from '../services/preferences';
-import { ensureNotificationPermission } from '../services/notifications';
+import {
+  ensureNotificationPermission,
+  sendTestNotification,
+  getScheduledReminderCount
+} from '../services/notifications';
 
 export interface SettingsSheetProps {
   visible: boolean;
@@ -52,6 +56,8 @@ export default function SettingsSheet({
   const [prefs, setPrefs] = useState<AppPreferences>(DEFAULT_PREFERENCES);
   const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [permissionBlocked, setPermissionBlocked] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
+  const [scheduledCount, setScheduledCount] = useState<number | null>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -112,6 +118,30 @@ export default function SettingsSheet({
     await updatePrefs({ remindersEnabled: true });
   };
 
+  const handleSendTestNotification = async () => {
+    setTestResult(null);
+    const perm = await ensureNotificationPermission();
+    if (!perm.granted) {
+      setPermissionBlocked(
+        perm.canAskAgain
+          ? 'Izin notifikasi belum diberikan. Coba lagi dan pilih "Izinkan".'
+          : 'Izin notifikasi diblokir. Aktifkan lewat Pengaturan HP → Aplikasi → Mabar → Notifikasi.'
+      );
+      return;
+    }
+    const ok = await sendTestNotification(prefs.hapticFeedback);
+    setTestResult(
+      ok
+        ? 'Notifikasi tes dikirim. Cek notifikasi HP kamu sekarang.'
+        : 'Gagal mengirim notifikasi tes di perangkat ini.'
+    );
+    setScheduledCount(await getScheduledReminderCount());
+  };
+
+  const refreshScheduledCount = async () => {
+    setScheduledCount(await getScheduledReminderCount());
+  };
+
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
 
   return (
@@ -156,16 +186,16 @@ export default function SettingsSheet({
                 maxLength={60}
               />
               <InputForm
-                label="NOMOR WHATSAPP"
+                label="NOMOR HANDPHONE"
                 value={phone}
                 onChangeText={(v) => {
-                  setPhone(v.replace(/[^0-9+]/g, ''));
+                  setPhone(v.replace(/[^0-9]/g, ''));
                   if (saveState !== 'idle') setSaveState('idle');
                 }}
-                placeholder="62812xxxxxxx"
+                placeholder="0812xxxxxxx"
                 keyboardType="phone-pad"
                 maxLength={16}
-                helper="Dipakai host untuk menghubungi peserta kalau ada perubahan jadwal."
+                helper="Dipakai host untuk menghubungi kamu kalau ada perubahan jadwal."
               />
               {email ? <Text style={styles.emailHint}>Masuk sebagai {email}</Text> : null}
 
@@ -225,6 +255,32 @@ export default function SettingsSheet({
                   {permissionBlocked ? (
                     <Text style={styles.warningText}>{permissionBlocked}</Text>
                   ) : null}
+
+                  <View style={styles.divider} />
+
+                  <View style={styles.testRow}>
+                    <TouchableOpacity
+                      style={styles.testBtn}
+                      onPress={handleSendTestNotification}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.testBtnText}>Kirim Notifikasi Tes</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.testBtnGhost}
+                      onPress={refreshScheduledCount}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.testBtnGhostText}>Cek Jadwal</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {scheduledCount !== null ? (
+                    <Text style={styles.testHint}>
+                      {scheduledCount} pengingat terjadwal di perangkat ini.
+                    </Text>
+                  ) : null}
+                  {testResult ? <Text style={styles.testHint}>{testResult}</Text> : null}
                 </>
               )}
             </View>
@@ -410,6 +466,50 @@ const styles = StyleSheet.create({
   loadingText: {
     fontFamily: THEME.typography.fonts.regular,
     fontSize: 12,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  testRow: {
+    flexDirection: 'row',
+    gap: 8
+  },
+  testBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8
+  },
+  testBtnText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 12,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  testBtnGhost: {
+    minHeight: 42,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#1B1F2B',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  testBtnGhostText: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  testHint: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 11,
+    lineHeight: 16,
     color: THEME.colors.textMuted,
     includeFontPadding: false
   },

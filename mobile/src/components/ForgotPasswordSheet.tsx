@@ -110,7 +110,7 @@ export default function ForgotPasswordSheet({
                 setEmail(v);
                 if (error) setError(null);
               }}
-              placeholder="nama@student.umn.ac.id"
+              placeholder="nama@example.com"
               keyboardType="email-address"
               autoCapitalize="none"
               editable={!submitting}
