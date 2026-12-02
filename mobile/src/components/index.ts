@@ -27,3 +27,10 @@ export type { PlayerCardProps } from './PlayerCard';
 
 export { default as LobbyHeroHeader } from './LobbyHeroHeader';
 export type { LobbyHeroHeaderProps } from './LobbyHeroHeader';
+
+export { default as ForgotPasswordSheet } from './ForgotPasswordSheet';
+export type { ForgotPasswordSheetProps } from './ForgotPasswordSheet';
+export { default as SettingsSheet } from './SettingsSheet';
+export type { SettingsSheetProps } from './SettingsSheet';
+export { default as SwitchToggle } from './SwitchToggle';
+export type { SwitchToggleProps } from './SwitchToggle';
