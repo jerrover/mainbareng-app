@@ -23,6 +23,7 @@ import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { useAuthStore } from '../store/authStore';
 import { supabase } from '../services/supabase';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
+import SettingsSheet from '../components/SettingsSheet';
 import RadarChart from '../components/RadarChart';
 import { api, ApiAnonymousReview, ApiCreditTransaction, ApiOvrProfile } from '../services/api';
 import { AvatarPickSource, pickAndUploadAvatar, removeAvatar } from '../services/avatarUpload';
@@ -36,6 +37,7 @@ interface UserProfileData {
   fullName: string;
   email: string;
   avatarUrl: string | null;
+  phoneNumber: string;
   creditScore: number;
   totalSessions: number;
   showUpRate: string;
@@ -161,6 +163,7 @@ export default function ProfileScreen({ navigation }: Props) {
   const radarWidth = Math.min(310, Math.max(250, screenWidth - 68));
   const { session, user, signOut } = useAuthStore();
   const [profileData, setProfileData] = useState<UserProfileData | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [ovrProfile, setOvrProfile] = useState<ApiOvrProfile | null>(null);
@@ -240,7 +243,7 @@ export default function ProfileScreen({ navigation }: Props) {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('full_name, email, avatar_url, credit_score, total_sessions_completed, show_up_rate')
+        .select('full_name, email, avatar_url, phone_number, credit_score, total_sessions_completed, show_up_rate')
         .eq('id', user.id)
         .maybeSingle();
 
@@ -259,6 +262,7 @@ export default function ProfileScreen({ navigation }: Props) {
         fullName: resolvedName,
         email: data?.email || user.email || '',
         avatarUrl: data?.avatar_url || null,
+        phoneNumber: data?.phone_number || '',
         creditScore: data?.credit_score ?? 100,
         totalSessions: data?.total_sessions_completed ?? 0,
         showUpRate: `${data?.show_up_rate ?? 100}%`
@@ -573,13 +577,7 @@ export default function ProfileScreen({ navigation }: Props) {
           <TouchableOpacity
             activeOpacity={0.8}
             style={styles.iconCircleBtn}
-            onPress={() =>
-              showAlert(
-                'Pengaturan',
-                'Menu preferensi dan notifikasi akun segera hadir di rilis berikutnya.',
-                'info'
-              )
-            }
+            onPress={() => setIsSettingsOpen(true)}
             accessibilityLabel="Pengaturan"
           >
             <SettingsIcon color={THEME.colors.textSecondary} size={18} />
@@ -818,6 +816,17 @@ export default function ProfileScreen({ navigation }: Props) {
         <TouchableOpacity activeOpacity={0.7} style={styles.btnLogoutCalm} onPress={handleSignOut}>
           <Text style={styles.btnLogoutCalmText}>Keluar Akun</Text>
         </TouchableOpacity>
+
+        <SettingsSheet
+          visible={isSettingsOpen}
+          initialName={profileData?.fullName || ''}
+          initialPhone={profileData?.phoneNumber || ''}
+          email={profileData?.email}
+          onClose={() => setIsSettingsOpen(false)}
+          onSavedProfile={() => {
+            loadProfile();
+          }}
+        />
 
         <CustomAlertModal
           visible={modalConfig.visible}

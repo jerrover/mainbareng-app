@@ -7,6 +7,7 @@ import { sessionRouter } from './routes/sessions';
 import { venueRouter } from './routes/venues';
 import { profileRouter } from './routes/profile';
 import { receiptRouter } from './routes/receipts';
+import { renderResetPasswordPage } from './pages/resetPasswordPage';
 
 dotenv.config();
 
@@ -132,6 +133,17 @@ app.get('/auth/confirmed', (c) => {
   </div>
 </body>
 </html>`);
+});
+
+// Halaman reset kata sandi berbasis web (jembatan pengujian tanpa deep link)
+app.get('/auth/reset-password', (c) => {
+  return c.html(
+    renderResetPasswordPage({
+      accessToken: c.req.query('access_token'),
+      refreshToken: c.req.query('refresh_token'),
+      errorDescription: c.req.query('error_description')
+    })
+  );
 });
 
 // Mount Routes
