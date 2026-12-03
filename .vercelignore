@@ -1,0 +1,23 @@
+# Exclude non-backend workspace directories (Root Directory on Vercel is 'backend')
+mobile/
+docs/
+mockups/
+reports/
+.github/
+.git/
+node_modules/
+*.apk
+*.html
+*.pdf
+*.docx
+
+# Backend local dev artifacts
+backend/node_modules/
+backend/.env
+backend/.env.*
+backend/coverage/
+backend/tests/
+backend/uploads/
+backend/*.traineddata
+backend/scripts/*.jpg
+backend/scripts/*.csv
