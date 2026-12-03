@@ -706,7 +706,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   // Unauthenticated State
   if (!user) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <View style={styles.wizardTopBar}>
           <TouchableOpacity
             style={styles.closeBtn}
@@ -787,7 +787,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
 
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: Math.max(insets.bottom + 24, 36) }
+        ]}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
@@ -1077,7 +1080,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         v.supported_activities?.some((a) => a.toLowerCase().includes(sport.toLowerCase()))
                       ) || venuesList[0];
                       setSelectedVenueId(matching.id);
-                      if (matching.rate_hourly_min > 0) {
+                      if ((!totalCost.trim() || totalCost === '0') && matching.rate_hourly_min > 0) {
                         setTotalCost((matching.rate_hourly_min * durationHours).toString());
                       }
                     }
@@ -1108,7 +1111,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                   activeOpacity={0.85}
                   onPress={() => {
                     setIsCustomVenue(true);
-                    setSelectedVenueId(null);
                   }}
                 >
                   <Text
@@ -1585,7 +1587,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       </ScrollView>
 
       {/* Sticky Bottom CTA */}
-      <View style={[styles.footerBar, { paddingBottom: Math.max(insets.bottom + 8, 14) }]}>
+      <View style={[styles.footerBar, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
         <CustomButton
           label={
             isSubmitting
@@ -1611,7 +1613,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setIsVenueSheetOpen(false)}>
           <Pressable
-            style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}
+            style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}
             onPress={(e) => e.stopPropagation()}
           >
             <View style={styles.sheetHandle} />

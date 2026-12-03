@@ -34,7 +34,7 @@ export default function BentoCard({
   elevated = false,
   padded = true,
   asymmetric = true,
-  accentColor = THEME.colors.primary,
+  accentColor: _deprecatedAccentColor = null,
   style
 }: BentoCardProps) {
   const hasHeader = Boolean(eyebrow || title || subtitle || rightAccessory);
@@ -42,10 +42,6 @@ export default function BentoCard({
 
   const content = (
     <>
-      {accentColor ? (
-        <View pointerEvents="none" style={[styles.accentEdge, { backgroundColor: accentColor }]} />
-      ) : null}
-
       {hasHeader ? (
         <View style={styles.headerRow}>
           <View style={styles.headerText}>
@@ -115,20 +111,10 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.cardElevated
   },
   padded: {
-    padding: 18,
-    paddingLeft: 21
+    padding: 18
   },
   pressed: {
     transform: [{ scale: 0.99 }]
-  },
-  accentEdge: {
-    position: 'absolute',
-    left: 0,
-    top: 18,
-    bottom: 18,
-    width: 3,
-    borderTopRightRadius: 3,
-    borderBottomRightRadius: 3
   },
   headerRow: {
     flexDirection: 'row',

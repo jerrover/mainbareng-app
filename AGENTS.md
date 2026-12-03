@@ -59,6 +59,8 @@ Before authoring any git commit, you MUST execute and pass local verifications:
     - Surface / Cards: `THEME.colors.card`, `THEME.colors.cardElevated`, `THEME.colors.cardGlass`
     - Borders: `THEME.colors.cardBorder`, `THEME.colors.borderGlass`
     - Status: `THEME.colors.success`, `THEME.colors.warning`, `THEME.colors.danger`
+- **NO LEFT ACCENT BARS ON CARDS**: Hindari garis aksen vertikal di sisi kiri card (`accentEdge` / `borderLeftWidth` stripe). Gunakan corner radius asimetris, eyebrow pill, atau border token `THEME.colors.cardBorder`.
+- **BOTTOM SAFE-AREA INSET MANDATORY**: Dengan Android Edge-to-Edge aktif, seluruh screen, `ScrollView`/`FlatList`, sticky footer, dan modal sheet wajib mengakomodasi `useSafeAreaInsets().bottom` (`paddingBottom`) agar tidak bertabrakan dengan navbar sistem HP.
 - Design aesthetic: **Bento Grid + Glassmorphism** (Langui Fusion), asymmetric corner radius, high contrast dark theme.
 
 ---

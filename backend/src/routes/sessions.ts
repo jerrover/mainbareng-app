@@ -19,15 +19,18 @@ import {
   submitPeerReviewsSchema,
   updateSessionStatusSchema
 } from '../types/sessions';
+import { autoCloseExpiredSessions } from '../services/sessionLifecycle';
 
 export const sessionRouter = new Hono<{ Variables: AuthVariables }>();
 
-// GET /api/sessions - Feed Play Now & Scheduled (FR-04)
+// GET /api/sessions - Feed Play Now & Scheduled (FR-04) + Lazy Auto-Close (+15m grace)
 sessionRouter.get('/', async (c) => {
   const category = c.req.query('category');
   const mode = c.req.query('mode'); // 'play_now' | 'scheduled'
 
   try {
+    await autoCloseExpiredSessions(supabase, recalculateParticipantsMetricsForSession);
+
     let query = supabase
       .from('sessions')
       .select('*, profiles:host_id(full_name, credit_score), venues(name, address)')
@@ -40,6 +43,120 @@ sessionRouter.get('/', async (c) => {
     if (error) throw error;
 
     return c.json({ success: true, data });
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message }, 500);
+  }
+});
+
+// POST /api/sessions/auto-close - Trigger sweep sesi kadaluarsa (+15 menit setelah jam selesai)
+sessionRouter.post('/auto-close', async (c) => {
+  try {
+    const body = await c.req.json().catch(() => ({} as any));
+    const sessionId = typeof body?.session_id === 'string' ? body.session_id : undefined;
+    const closedIds = await autoCloseExpiredSessions(
+      supabase,
+      recalculateParticipantsMetricsForSession,
+      sessionId ? { sessionIds: [sessionId] } : undefined
+    );
+    return c.json({ success: true, closed_count: closedIds.length, closed_ids: closedIds }, 200);
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message }, 500);
+  }
+});
+
+// GET /api/sessions/pending-reviews-count - Hitung jumlah sesi COMPLETED yang masih perlu dirating user
+sessionRouter.get('/pending-reviews-count', authMiddleware, async (c) => {
+  const authUser = c.get('user');
+
+  try {
+    await autoCloseExpiredSessions(supabase, recalculateParticipantsMetricsForSession);
+
+    const { data: myParts, error: partErr } = await supabase
+      .from('session_participants')
+      .select('session_id')
+      .eq('user_id', authUser.id)
+      .neq('attendance_status', 'CANCELLED');
+
+    if (partErr) {
+      return c.json({ success: false, error: partErr.message }, 500);
+    }
+
+    const joinedSessionIds = Array.from(
+      new Set((myParts || []).map((p: any) => p.session_id).filter(Boolean))
+    ) as string[];
+
+    if (joinedSessionIds.length === 0) {
+      return c.json({ success: true, count: 0, session_ids: [] }, 200);
+    }
+
+    const { data: completedSessions, error: sessErr } = await supabase
+      .from('sessions')
+      .select('id')
+      .in('id', joinedSessionIds)
+      .eq('status', 'COMPLETED');
+
+    if (sessErr) {
+      return c.json({ success: false, error: sessErr.message }, 500);
+    }
+
+    const completedIds = (completedSessions || []).map((s: any) => s.id).filter(Boolean);
+    if (completedIds.length === 0) {
+      return c.json({ success: true, count: 0, session_ids: [] }, 200);
+    }
+
+    const [{ data: allParts, error: allPartsErr }, { data: myReviews, error: revErr }] = await Promise.all([
+      supabase
+        .from('session_participants')
+        .select('session_id, user_id')
+        .in('session_id', completedIds)
+        .neq('attendance_status', 'CANCELLED'),
+      supabase
+        .from('peer_reviews')
+        .select('session_id, target_user_id')
+        .in('session_id', completedIds)
+        .eq('reviewer_id', authUser.id)
+    ]);
+
+    if (allPartsErr) return c.json({ success: false, error: allPartsErr.message }, 500);
+    if (revErr) return c.json({ success: false, error: revErr.message }, 500);
+
+    const peersBySession = new Map<string, Set<string>>();
+    for (const row of allParts || []) {
+      if (!row.user_id || row.user_id === authUser.id) continue;
+      if (!peersBySession.has(row.session_id)) {
+        peersBySession.set(row.session_id, new Set());
+      }
+      peersBySession.get(row.session_id)!.add(row.user_id);
+    }
+
+    const reviewedBySession = new Map<string, Set<string>>();
+    for (const rev of myReviews || []) {
+      if (!rev.target_user_id) continue;
+      if (!reviewedBySession.has(rev.session_id)) {
+        reviewedBySession.set(rev.session_id, new Set());
+      }
+      reviewedBySession.get(rev.session_id)!.add(rev.target_user_id);
+    }
+
+    const pendingSessionIds: string[] = [];
+    for (const sid of completedIds) {
+      const peers = peersBySession.get(sid);
+      if (!peers || peers.size === 0) continue;
+      const reviewed = reviewedBySession.get(sid) || new Set<string>();
+      const hasUnreviewedPeer = Array.from(peers).some((uid) => !reviewed.has(uid));
+      if (hasUnreviewedPeer) {
+        pendingSessionIds.push(sid);
+      }
+    }
+
+    return c.json(
+      {
+        success: true,
+        count: pendingSessionIds.length,
+        session_ids: pendingSessionIds
+      },
+      200
+    );
   } catch (err: any) {
     return c.json({ success: false, error: err.message }, 500);
   }
@@ -58,6 +175,7 @@ sessionRouter.post('/create', async (c) => {
       venue_id,
       custom_location,
       start_time,
+      duration_minutes,
       max_slots,
       min_credit_score,
       team_format,
@@ -80,6 +198,8 @@ sessionRouter.post('/create', async (c) => {
           venue_id: venue_id || null,
           custom_location,
           start_time,
+          duration_minutes:
+            typeof duration_minutes === 'number' && duration_minutes > 0 ? duration_minutes : 60,
           max_slots,
           min_credit_score: min_credit_score || 70,
           team_format: team_format || '2_teams',
@@ -751,6 +871,38 @@ sessionRouter.patch('/:id/status', authMiddleware, async (c) => {
     }
 
     return c.json({ success: true, data: updatedSession }, 200);
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message }, 500);
+  }
+});
+
+// GET /api/sessions/:id - Detail sesi tunggal + auto-close sweep (+15m grace)
+sessionRouter.get('/:id', async (c) => {
+  const paramParse = sessionUuidParamSchema.safeParse({ id: c.req.param('id') });
+  if (!paramParse.success) {
+    return c.json({ success: false, error: paramParse.error.issues[0]?.message || 'Invalid session id' }, 400);
+  }
+
+  const sessionId = paramParse.data.id;
+  try {
+    await autoCloseExpiredSessions(supabase, recalculateParticipantsMetricsForSession, {
+      sessionIds: [sessionId]
+    });
+
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('*, profiles:host_id(full_name, credit_score, avatar_url), venues(*)')
+      .eq('id', sessionId)
+      .maybeSingle();
+
+    if (error) {
+      return c.json({ success: false, error: error.message }, 500);
+    }
+    if (!data) {
+      return c.json({ success: false, error: 'Sesi tidak ditemukan.' }, 404);
+    }
+
+    return c.json({ success: true, data }, 200);
   } catch (err: any) {
     return c.json({ success: false, error: err.message }, 500);
   }

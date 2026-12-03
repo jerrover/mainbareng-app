@@ -206,8 +206,14 @@ export default function WelcomeScreen({ navigation }: Props) {
         pointerEvents="none"
       />
 
-      <SafeAreaView style={styles.containerContent}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <SafeAreaView style={styles.containerContent} edges={['top', 'bottom']}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom + 24, 40) }
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.brand} accessible accessibilityLabel="MainBareng">
             <View style={styles.brandMark}>
               <Text style={styles.brandInitial}>M</Text>

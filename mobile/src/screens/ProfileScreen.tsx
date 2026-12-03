@@ -505,7 +505,13 @@ export default function ProfileScreen({ navigation }: Props) {
   if (!session || !user) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top']}>
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom + 28, 44) }
+          ]}
+        >
           <View style={styles.topBar}>
             <View style={styles.brandLeft}>
               <Text style={styles.brandWordmark}>
@@ -552,7 +558,10 @@ export default function ProfileScreen({ navigation }: Props) {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: Math.max(insets.bottom + 28, 44) }
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* Top Bar matching ExploreScreen */}

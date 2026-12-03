@@ -171,6 +171,35 @@ export interface SubmitReviewsResult {
   }>;
 }
 
+export type PaymentReceiptStatus = 'UNPAID' | 'PENDING_HOST' | 'VERIFIED' | 'REJECTED';
+
+export interface ReceiptOcrSummary {
+  isValid: boolean;
+  confidence: number;
+  detectedCategory: string;
+  bankDetected?: string;
+  detectedAmount: number | null;
+  amountMatched: boolean | null;
+  reasons: string[];
+}
+
+export interface SessionReceiptRecord {
+  id?: string;
+  session_id: string;
+  user_id: string;
+  receipt_path: string | null;
+  signed_url?: string | null;
+  payment_status: PaymentReceiptStatus;
+  ocr_valid: boolean;
+  ocr_confidence: number;
+  bank_detected?: string | null;
+  detected_amount: number | null;
+  expected_amount: number | null;
+  reasons?: string[];
+  verified_at?: string | null;
+  updated_at?: string;
+}
+
 async function getAuthHeader(): Promise<Record<string, string>> {
   try {
     const { data } = await supabase.auth.getSession();
@@ -178,6 +207,18 @@ async function getAuthHeader(): Promise<Record<string, string>> {
     return token ? { Authorization: `Bearer ${token}` } : {};
   } catch {
     return {};
+  }
+}
+
+export class ReceiptUploadError extends Error {
+  status?: number;
+  isReceiptRejected: boolean;
+
+  constructor(message: string, options?: { status?: number; isReceiptRejected?: boolean }) {
+    super(message);
+    this.name = 'ReceiptUploadError';
+    this.status = options?.status;
+    this.isReceiptRejected = Boolean(options?.isReceiptRejected);
   }
 }
 
@@ -667,5 +708,235 @@ export const api = {
     if (!res.ok || !json.success) {
       throw new Error(json.message || json.error || 'Gagal menghapus profil cabang olahraga');
     }
+  },
+
+  async triggerAutoClose(sessionId?: string): Promise<{ closed_count: number; closed_ids: string[] }> {
+    try {
+      const res = await fetch(`${BASE_URL}/api/sessions/auto-close`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sessionId ? { session_id: sessionId } : {})
+      });
+      if (!res.ok) return { closed_count: 0, closed_ids: [] };
+      const json = await res.json();
+      return {
+        closed_count: json.closed_count ?? 0,
+        closed_ids: Array.isArray(json.closed_ids) ? json.closed_ids : []
+      };
+    } catch {
+      return { closed_count: 0, closed_ids: [] };
+    }
+  },
+
+  async getPendingReviewsCount(): Promise<{ count: number; session_ids: string[] }> {
+    try {
+      const authHeaders = await getAuthHeader();
+      if (!authHeaders.Authorization) {
+        return { count: 0, session_ids: [] };
+      }
+
+      const res = await fetch(`${BASE_URL}/api/sessions/pending-reviews-count`, {
+        headers: authHeaders
+      });
+
+      if (res.ok) {
+        const json = await res.json();
+        const ids = Array.isArray(json.session_ids) ? json.session_ids : [];
+        return { count: typeof json.count === 'number' ? json.count : ids.length, session_ids: ids };
+      }
+
+      if (res.status !== 404) {
+        return { count: 0, session_ids: [] };
+      }
+    } catch {
+      // Fallback to Supabase below
+    }
+
+    // Fallback when endpoint is not yet deployed on live Vercel
+    try {
+      const {
+        data: { user }
+      } = await supabase.auth.getUser();
+      if (!user) return { count: 0, session_ids: [] };
+
+      const { data: myParts } = await supabase
+        .from('session_participants')
+        .select('session_id')
+        .eq('user_id', user.id)
+        .neq('attendance_status', 'CANCELLED');
+
+      const joinedIds = Array.from(
+        new Set((myParts || []).map((p: any) => p.session_id).filter(Boolean))
+      ) as string[];
+      if (joinedIds.length === 0) return { count: 0, session_ids: [] };
+
+      const { data: completed } = await supabase
+        .from('sessions')
+        .select('id')
+        .in('id', joinedIds)
+        .eq('status', 'COMPLETED');
+
+      const completedIds = (completed || []).map((s: any) => s.id).filter(Boolean);
+      if (completedIds.length === 0) return { count: 0, session_ids: [] };
+
+      const [{ data: allParts }, { data: myReviews }] = await Promise.all([
+        supabase
+          .from('session_participants')
+          .select('session_id, user_id')
+          .in('session_id', completedIds)
+          .neq('attendance_status', 'CANCELLED'),
+        supabase
+          .from('peer_reviews')
+          .select('session_id, target_user_id')
+          .in('session_id', completedIds)
+          .eq('reviewer_id', user.id)
+      ]);
+
+      const peersBySession = new Map<string, Set<string>>();
+      for (const row of allParts || []) {
+        if (!row.user_id || row.user_id === user.id) continue;
+        if (!peersBySession.has(row.session_id)) peersBySession.set(row.session_id, new Set());
+        peersBySession.get(row.session_id)!.add(row.user_id);
+      }
+
+      const reviewedBySession = new Map<string, Set<string>>();
+      for (const rev of myReviews || []) {
+        if (!rev.target_user_id) continue;
+        if (!reviewedBySession.has(rev.session_id)) reviewedBySession.set(rev.session_id, new Set());
+        reviewedBySession.get(rev.session_id)!.add(rev.target_user_id);
+      }
+
+      const pendingIds: string[] = [];
+      for (const sid of completedIds) {
+        const peers = peersBySession.get(sid);
+        if (!peers || peers.size === 0) continue;
+        const reviewed = reviewedBySession.get(sid) || new Set<string>();
+        if (Array.from(peers).some((uid) => !reviewed.has(uid))) {
+          pendingIds.push(sid);
+        }
+      }
+
+      return { count: pendingIds.length, session_ids: pendingIds };
+    } catch {
+      return { count: 0, session_ids: [] };
+    }
+  },
+
+  async getSessionReceipts(
+    sessionId: string
+  ): Promise<{ receipts: SessionReceiptRecord[]; storageReady: boolean }> {
+    try {
+      const authHeaders = await getAuthHeader();
+      if (!authHeaders.Authorization) return { receipts: [], storageReady: true };
+
+      const res = await fetch(`${BASE_URL}/api/receipts/sessions/${sessionId}`, {
+        headers: authHeaders
+      });
+
+      if (res.ok) {
+        const json = await res.json();
+        return {
+          receipts: Array.isArray(json.data) ? json.data : [],
+          storageReady: json.storage_ready !== false
+        };
+      }
+
+      if (res.status !== 404) {
+        return { receipts: [], storageReady: true };
+      }
+    } catch {
+      // Fallback below
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('session_payment_receipts')
+        .select('*')
+        .eq('session_id', sessionId);
+      if (error) return { receipts: [], storageReady: false };
+      return { receipts: (data as SessionReceiptRecord[]) || [], storageReady: true };
+    } catch {
+      return { receipts: [], storageReady: false };
+    }
+  },
+
+  async uploadSessionReceipt(
+    sessionId: string,
+    base64DataUri: string,
+    onDeviceOcr?: ReceiptOcrSummary & { engine?: string; processingTimeMs?: number }
+  ): Promise<{ receipt?: SessionReceiptRecord; ocr: ReceiptOcrSummary; message: string }> {
+    const authHeaders = await getAuthHeader();
+    if (!authHeaders.Authorization) {
+      throw new ReceiptUploadError(
+        'Silakan masuk akun terlebih dahulu untuk upload bukti transfer.',
+        { status: 401 }
+      );
+    }
+
+    const res = await fetch(`${BASE_URL}/api/receipts/sessions/${sessionId}/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders
+      },
+      body: JSON.stringify({
+        image: base64DataUri,
+        ...(onDeviceOcr ? { on_device_ocr: onDeviceOcr } : {})
+      })
+    });
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      const isReceiptRejected = res.status === 422 || json?.error === 'INVALID_RECEIPT';
+      const baseMsg = isReceiptRejected
+        ? 'Bukti bayar invalid. Coba kirim ulang fotomu ya—bisa jadi gambarnya kurang jelas, kepotong, atau nominal transfernya nggak terbaca.'
+        : json?.message || json?.error || 'Bukti bayar gagal dikirim ke server. Coba lagi ya.';
+      throw new ReceiptUploadError(baseMsg, {
+        status: res.status,
+        isReceiptRejected
+      });
+    }
+
+    return {
+      receipt: json.data?.receipt,
+      ocr: json.data?.ocr || onDeviceOcr || {
+        isValid: true,
+        confidence: 0.8,
+        detectedCategory: 'bank_transfer_receipt',
+        detectedAmount: null,
+        amountMatched: null,
+        reasons: []
+      },
+      message: json.message || 'Bukti transfer berhasil diunggah.'
+    };
+  },
+
+  async verifyParticipantReceipt(
+    sessionId: string,
+    targetUserId: string,
+    paymentStatus: 'VERIFIED' | 'REJECTED'
+  ): Promise<SessionReceiptRecord | null> {
+    const authHeaders = await getAuthHeader();
+    if (!authHeaders.Authorization) {
+      throw new Error('Sesi login tidak ditemukan.');
+    }
+
+    const res = await fetch(
+      `${BASE_URL}/api/receipts/sessions/${sessionId}/participants/${targetUserId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders
+        },
+        body: JSON.stringify({ payment_status: paymentStatus })
+      }
+    );
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json?.error || json?.message || 'Gagal memperbarui status pembayaran.');
+    }
+    return json.data || null;
   }
 };

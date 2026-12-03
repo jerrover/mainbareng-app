@@ -8,6 +8,7 @@ import {
   Pressable,
   ActivityIndicator
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../theme';
 
 export type AlertType = 'error' | 'success' | 'warning' | 'info';
@@ -39,6 +40,7 @@ export default function CustomAlertModal({
   onClose,
   isLoading = false
 }: CustomAlertModalProps) {
+  const insets = useSafeAreaInsets();
   if (!visible) return null;
 
   const getVisualConfig = () => {
@@ -98,7 +100,7 @@ export default function CustomAlertModal({
         onPress={isLoading ? undefined : (onClose || onPrimaryPress)}
       >
         <Pressable
-          style={styles.sheetContainer}
+          style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 20, 36) }]}
           onPress={(e) => e.stopPropagation()}
         >
           {/* Top Sheet Drag Handle Indicator */}

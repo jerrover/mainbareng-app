@@ -478,7 +478,10 @@ export default function VenuesScreen({ navigation }: Props) {
       <FlatList
         ref={listRef}
         style={styles.scroll}
-        contentContainerStyle={styles.catalog}
+        contentContainerStyle={[
+          styles.catalog,
+          { paddingBottom: Math.max(insets.bottom + 28, 44) }
+        ]}
         data={isLoading || errorMessage ? [] : filteredVenues}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
