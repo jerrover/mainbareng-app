@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -7,6 +7,8 @@ import {
 } from '@react-navigation/bottom-tabs';
 import { THEME } from '../theme';
 import { MainTabParamList } from './types';
+import { useAuthStore } from '../store/authStore';
+import { useReviewBadgeStore } from '../store/reviewBadgeStore';
 
 import ExploreScreen from '../screens/ExploreScreen';
 import CreateSessionScreen from '../screens/CreateSessionScreen';
@@ -38,8 +40,16 @@ function CenterActionButton({ onPress }: BottomTabBarButtonProps) {
 
 export default function TabNavigator() {
   const insets = useSafeAreaInsets();
+  const { user } = useAuthStore();
+  const pendingReviewCount = useReviewBadgeStore((s) => s.pendingCount);
+  const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
+
+  useEffect(() => {
+    refreshPendingReviews(user?.id);
+  }, [user?.id, refreshPendingReviews]);
+
   // Safe area bottom inset untuk navbar Android (3 tombol / gesture pill)
-  const safeBottom = Math.max(insets.bottom, 8);
+  const safeBottom = Math.max(insets.bottom, 16);
 
   return (
     <Tab.Navigator
@@ -78,7 +88,16 @@ export default function TabNavigator() {
         options={{
           tabBarLabel: 'Sesi Saya',
           tabBarIcon: ({ color }) => (
-            <Text style={[styles.tabIcon, { color }]}>🎫</Text>
+            <View style={styles.iconWithBadgeWrap}>
+              <Text style={[styles.tabIcon, { color }]}>🎫</Text>
+              {pendingReviewCount > 0 && (
+                <View style={styles.reviewBadge}>
+                  <Text style={styles.reviewBadgeText}>
+                    {pendingReviewCount > 9 ? '9+' : String(pendingReviewCount)}
+                  </Text>
+                </View>
+              )}
+            </View>
           )
         }}
       />
@@ -148,6 +167,32 @@ const styles = StyleSheet.create({
   },
   tabIcon: {
     fontSize: 18
+  },
+  iconWithBadgeWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  reviewBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -11,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    backgroundColor: THEME.colors.primary,
+    borderWidth: 1.5,
+    borderColor: THEME.colors.card,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  reviewBadgeText: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 9,
+    color: THEME.colors.textOnPrimary,
+    includeFontPadding: false,
+    textAlign: 'center'
   },
 
   // Center Action Button FAB (Sleek circular Neon Volt hero button)

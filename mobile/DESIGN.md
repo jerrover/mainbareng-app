@@ -165,7 +165,8 @@ Penyempurnaan **tampilan** pada komponen reusable — tanpa mengubah perilaku/AP
 - **CustomButton**: pressed state memakai `primaryLight` + scale `0.98`; border secondary 30%; fill danger 15%.
 - **InputForm**: label 12px SemiBold, padding horizontal 16px, nilai berubah SemiBold saat fokus.
 - **StatusBadge**: padding 12px; varian baru `brand`; prop `tone="solid"` untuk badge tebal (volt/amber/mint/indigo).
-- **BentoCard**: radius asimetris default (kiri-atas 28px), `accentColor` (garis aksen 3px di kiri), eyebrow berbentuk pill, judul 16px, subtitle 12px, footer harga (`priceLabel` / `priceValue` mint 15px ExtraBold) + `footerAction` compact.
+- **BentoCard**: radius asimetris default (kiri-atas 28px), **tanpa garis aksen vertikal di sisi kiri** (bersih tanpa `accentEdge`), eyebrow berbentuk pill, judul 16px, subtitle 12px, footer harga (`priceLabel` / `priceValue` mint 15px ExtraBold) + `footerAction` compact.
 - **QuotaPips**: default dikelompokkan 2 grup (mis. 5+5 futsal, 2+2 badminton), radius 3.
 
-> Contoh: `accentColor={THEME.colors.accent}` untuk e-sports, `THEME.colors.primary` untuk olahraga.
+> Hindari garis aksen vertikal di sebelah kiri card; gunakan eyebrow pill / asimetris corner radius & hairline border `THEME.colors.cardBorder` untuk pembeda visual.
+> Seluruh screen & bottom sheet wajib mengakomodasi `useSafeAreaInsets().bottom` agar konten terbawah tidak bertabrakan dengan navbar sistem Android (`edgeToEdgeEnabled=true`).

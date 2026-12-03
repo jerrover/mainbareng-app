@@ -8,7 +8,9 @@ import {
   ActivityIndicator,
   RefreshControl,
   Share,
-  Linking
+  Linking,
+  Modal,
+  Image
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle, Line } from 'react-native-svg';
@@ -18,14 +20,21 @@ import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import RatingModal from '../components/RatingModal';
 import PlayerCard from '../components/PlayerCard';
 import LobbyHeroHeader from '../components/LobbyHeroHeader';
-import { api, ApiSession } from '../services/api';
+import StatusBadge from '../components/StatusBadge';
+import { api, ApiSession, ReceiptUploadError, SessionReceiptRecord } from '../services/api';
 import type { ApiReviewTarget, SubmitReviewItem } from '../services/api';
 import {
   cancelSessionReminder,
   scheduleSessionReminder
 } from '../services/notifications';
+import {
+  pickReceiptImage,
+  ReceiptPickSource,
+  verifyReceiptOnDevice
+} from '../services/receiptUpload';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
+import { useReviewBadgeStore } from '../store/reviewBadgeStore';
 
 type Props = RootStackScreenProps<'Lobby'>;
 
@@ -86,7 +95,7 @@ function formatKickoffTime(isoDateStr?: string | null): { kickoffStr: string; re
 export default function LobbyScreen({ route, navigation }: Props) {
   const { user } = useAuthStore();
   const insets = useSafeAreaInsets();
-  const bottomPadding = 24;
+  const bottomPadding = Math.max(insets.bottom + 28, 48);
   const routeSessionId = route?.params?.sessionId;
   const routeSessionTitle = route?.params?.sessionTitle;
 
@@ -108,6 +117,14 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const [isLoadingTargets, setIsLoadingTargets] = useState<boolean>(false);
   const [isSubmittingReviews, setIsSubmittingReviews] = useState<boolean>(false);
   const [hasCompletedReview, setHasCompletedReview] = useState<boolean>(false);
+
+  // FR-12: Payment Receipt Upload & OCR Verification
+  const [sessionReceipts, setSessionReceipts] = useState<SessionReceiptRecord[]>([]);
+  const [isUploadingReceipt, setIsUploadingReceipt] = useState<boolean>(false);
+  const [verifyingUserId, setVerifyingUserId] = useState<string | null>(null);
+  const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
+
+  const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
 
   const [activeTeamTab, setActiveTeamTab] = useState<'all' | 'A' | 'B'>('all');
 
@@ -226,6 +243,9 @@ export default function LobbyScreen({ route, navigation }: Props) {
           return;
         }
 
+        // Trigger lazy auto-close (+15m grace) sebelum memuat status sesi terbaru
+        await api.triggerAutoClose(targetId);
+
         // Ambil detail sesi dari Supabase
         const { data: sessionData, error: sessErr } = await supabase
           .from('sessions')
@@ -244,6 +264,13 @@ export default function LobbyScreen({ route, navigation }: Props) {
 
         setCurrentSession(sessionData as ApiSession);
         setIsLiveConnected(true);
+
+        if (user?.id) {
+          api
+            .getSessionReceipts(targetId)
+            .then((recRes) => setSessionReceipts(recRes.receipts))
+            .catch(() => {});
+        }
 
         // Ambil data peserta aktif dari tabel session_participants
         const { data: partData, error: partErr } = await supabase
@@ -665,10 +692,10 @@ export default function LobbyScreen({ route, navigation }: Props) {
 
     showConfirm({
       type: 'info',
-      title: 'Selesaikan Sesi Mabar?',
-      message: 'Sesi akan ditandai selesai (COMPLETED) dan seluruh peserta bisa langsung saling memberi rating & Credit Score.',
+      title: 'Selesaikan Sesi?',
+      message: 'Sesi akan ditutup dan peserta bisa saling memberi penilaian & feedback.',
       primaryButtonText: 'Ya, Selesaikan Sesi',
-      secondaryButtonText: 'Belum Selesai',
+      secondaryButtonText: 'Batal',
       onConfirm: async () => {
         closeAlert();
         if (!user || !currentSession?.id) return;
@@ -676,6 +703,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
         setIsCompletingSession(true);
         try {
           await api.updateSessionStatus(currentSession.id, user.id, 'COMPLETED');
+          refreshPendingReviews(user.id);
           showAlert(
             'success',
             'Sesi Selesai',
@@ -809,17 +837,160 @@ export default function LobbyScreen({ route, navigation }: Props) {
       setIsRatingVisible(false);
       setReviewTargets([]);
       setHasCompletedReview(true);
+      refreshPendingReviews(user.id);
       const rated = result?.submitted_count ?? reviews.length;
       showAlert(
         'success',
-        'Penilaian Terkirim 🛡️',
-        `${rated} teman berhasil dinilai. Credit Score mereka sudah diperbarui otomatis.`
+        'Feedback Terkirim',
+        `${rated} teman berhasil diberi feedback.`
       );
     } catch (err: any) {
       showAlert('error', 'Gagal Mengirim Penilaian', err.message || 'Coba lagi sebentar lagi.');
     } finally {
       setIsSubmittingReviews(false);
     }
+  };
+
+  // 6. FR-12: Upload Bukti Transfer & OCR Gatekeeper
+  const receiptsByUser = useMemo(() => {
+    const map = new Map<string, SessionReceiptRecord>();
+    for (const r of sessionReceipts) {
+      map.set(r.user_id, r);
+    }
+    return map;
+  }, [sessionReceipts]);
+
+  const myReceipt = user?.id ? receiptsByUser.get(user.id) : undefined;
+  const hasPaidCost = (currentSession?.estimated_cost_total ?? 0) > 0;
+
+  const handleUploadReceipt = async (source: ReceiptPickSource) => {
+    if (!currentSession?.id || !user?.id || isUploadingReceipt) return;
+    let verifiedLocalSummary:
+      | {
+          bankDetected?: string;
+          detectedAmount: number | null;
+          confidence: number;
+          processingTimeMs: number;
+        }
+      | null = null;
+
+    try {
+      const picked = await pickReceiptImage(source);
+      if (!picked.ok) {
+        if (!picked.canceled && picked.reason) {
+          showAlert('warning', 'Izin Diperlukan', picked.reason);
+        }
+        return;
+      }
+
+      setIsUploadingReceipt(true);
+
+      // 1. On-device ML Kit OCR (berjalan lokal di APK / dev build; fallback aman di Expo Go / Web)
+      const localOcr = await verifyReceiptOnDevice(picked.uri, {
+        width: picked.width,
+        height: picked.height,
+        expectedAmount: fullTargetCostPerPlayer > 0 ? fullTargetCostPerPlayer : undefined
+      });
+
+      if (localOcr.available) {
+        if (!localOcr.summary.isValid) {
+          showAlert(
+            'warning',
+            'Bukti Bayar Invalid',
+            'Bukti bayar invalid. Coba kirim ulang fotomu ya—bisa jadi gambarnya kurang jelas, kepotong, atau nominal transfernya nggak terbaca.'
+          );
+          return;
+        }
+        verifiedLocalSummary = localOcr.summary;
+      }
+
+      // 2. Sinkronkan & simpan ke backend (sekaligus fallback OCR server saat di Expo Go / Web)
+      const res = await api.uploadSessionReceipt(
+        currentSession.id,
+        picked.dataUri,
+        localOcr.available ? localOcr.summary : undefined
+      );
+      const updated = await api.getSessionReceipts(currentSession.id);
+      setSessionReceipts(updated.receipts);
+
+      const detailLines = [
+        res.ocr?.bankDetected ? `Bank / E-Wallet: ${res.ocr.bankDetected}` : null,
+        res.ocr?.detectedAmount
+          ? `Nominal: Rp ${res.ocr.detectedAmount.toLocaleString('id-ID')}`
+          : null
+      ].filter(Boolean);
+      const detailBlock = detailLines.length > 0 ? `\n\n${detailLines.join('\n')}` : '';
+
+      showAlert(
+        'success',
+        res.receipt?.payment_status === 'VERIFIED' ? 'Pembayaran Lunas' : 'Bukti Bayar Terkirim',
+        `${res.message}${detailBlock}`
+      );
+    } catch (err: any) {
+      if (verifiedLocalSummary && (!(err instanceof ReceiptUploadError) || !err.isReceiptRejected)) {
+        showAlert(
+          'warning',
+          'Gagal Mengirim Bukti',
+          'Bukti bayar gagal dikirim ke server. Pastikan koneksi internetmu stabil, lalu coba kirim ulang ya.'
+        );
+        return;
+      }
+
+      const isRejected = err instanceof ReceiptUploadError ? err.isReceiptRejected : false;
+      showAlert(
+        'warning',
+        isRejected ? 'Bukti Bayar Invalid' : 'Gagal Mengirim Bukti',
+        isRejected
+          ? 'Bukti bayar invalid. Coba kirim ulang fotomu ya—bisa jadi gambarnya kurang jelas, kepotong, atau nominal transfernya nggak terbaca.'
+          : err?.message || 'Bukti bayar gagal dikirim ke server. Pastikan koneksi internetmu stabil, lalu coba kirim ulang ya.'
+      );
+    } finally {
+      setIsUploadingReceipt(false);
+    }
+  };
+
+  const handleHostVerifyReceipt = async (
+    targetUserId: string,
+    status: 'VERIFIED' | 'REJECTED'
+  ) => {
+    if (!currentSession?.id || !isHostUser) return;
+    setVerifyingUserId(targetUserId);
+    try {
+      await api.verifyParticipantReceipt(currentSession.id, targetUserId, status);
+      const updated = await api.getSessionReceipts(currentSession.id);
+      setSessionReceipts(updated.receipts);
+    } catch (err: any) {
+      showAlert('error', 'Gagal Verifikasi', err.message || 'Coba beberapa saat lagi.');
+    } finally {
+      setVerifyingUserId(null);
+    }
+  };
+
+  const promptHostVerifyReceipt = (
+    targetUserId: string,
+    participantName: string,
+    rec?: SessionReceiptRecord
+  ) => {
+    const targetAmountText =
+      fullTargetCostPerPlayer > 0
+        ? `Rp ${fullTargetCostPerPlayer.toLocaleString('id-ID')}`
+        : 'patungan sesi';
+    const detailMsg = rec?.detected_amount
+      ? `Nominal pada bukti transfer: Rp ${rec.detected_amount.toLocaleString('id-ID')} (patungan ${targetAmountText}). Pastikan transfer benar-benar sudah kamu terima sebelum menandai lunas.`
+      : `Peserta belum mengunggah bukti transfer. Pastikan pembayaran tunai atau transfer dari ${participantName} sebesar ${targetAmountText} sudah diterima.`;
+
+    showConfirm({
+      type: 'success',
+      title: `Tandai ${participantName} Lunas?`,
+      contextBadge: 'PATUNGAN SESI',
+      message: detailMsg,
+      primaryButtonText: 'Ya, Tandai Lunas',
+      secondaryButtonText: 'Batal',
+      onConfirm: async () => {
+        closeAlert();
+        await handleHostVerifyReceipt(targetUserId, 'VERIFIED');
+      }
+    });
   };
 
   return (
@@ -969,66 +1140,103 @@ export default function LobbyScreen({ route, navigation }: Props) {
                 ))}
 
                 {/* 1 Card Gabungan (Gabung saat belum join / Undang Rekan saat sudah join) */}
-                {activeTeamTab === 'all' && emptySlotNumbers.length > 0 && !isSessionCancelled && (
-                  <View
-                    style={
-                      filteredParticipants.length % 2 === 1
-                        ? styles.playerCardGridItem
-                        : styles.playerCardGridItemFull
-                    }
-                  >
-                    <TouchableOpacity
-                      style={[
-                        styles.emptySlotCard,
-                        !isEffectivelyJoined ? styles.emptySlotCardJoin : styles.emptySlotCardInvite
-                      ]}
-                      activeOpacity={0.75}
-                      onPress={!isEffectivelyJoined ? handlePromptJoinSlot : handleShareInvite}
-                      disabled={isJoining}
+                {activeTeamTab === 'all' && emptySlotNumbers.length > 0 && !isSessionCancelled && (() => {
+                  const isFullWidthEmpty = filteredParticipants.length % 2 === 0;
+                  return (
+                    <View
+                      style={
+                        isFullWidthEmpty
+                          ? styles.playerCardGridItemFull
+                          : styles.playerCardGridItem
+                      }
                     >
-                      <View
+                      <TouchableOpacity
                         style={[
-                          styles.emptySlotPlusCircle,
-                          !isEffectivelyJoined ? styles.emptySlotPlusCircleJoin : styles.emptySlotPlusCircleInvite
+                          styles.emptySlotCard,
+                          isFullWidthEmpty && styles.emptySlotCardHorizontal,
+                          !isEffectivelyJoined ? styles.emptySlotCardJoin : styles.emptySlotCardInvite
                         ]}
+                        activeOpacity={0.75}
+                        onPress={!isEffectivelyJoined ? handlePromptJoinSlot : handleShareInvite}
+                        disabled={isJoining}
                       >
-                        {isJoining ? (
-                          <ActivityIndicator size="small" color={THEME.colors.primary} />
-                        ) : !isEffectivelyJoined ? (
-                          <Text style={[styles.emptySlotPlusText, styles.emptySlotPlusTextJoin]}>+</Text>
-                        ) : (
-                          <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
-                            <Path
-                              d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"
-                              stroke="#C0C2B8"
-                              strokeWidth={1.8}
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                            />
-                            <Circle cx="8.5" cy="7" r="4" stroke="#C0C2B8" strokeWidth={1.8} />
-                            <Line x1="20" y1="8" x2="20" y2="14" stroke="#C0C2B8" strokeWidth={1.8} strokeLinecap="round" />
-                            <Line x1="23" y1="11" x2="17" y2="11" stroke="#C0C2B8" strokeWidth={1.8} strokeLinecap="round" />
-                          </Svg>
+                        <View style={isFullWidthEmpty ? styles.emptySlotHorizontalLeft : styles.emptySlotVerticalCenter}>
+                          <View
+                            style={[
+                              styles.emptySlotPlusCircle,
+                              isFullWidthEmpty && styles.emptySlotPlusCircleInline,
+                              !isEffectivelyJoined ? styles.emptySlotPlusCircleJoin : styles.emptySlotPlusCircleInvite
+                            ]}
+                          >
+                            {isJoining ? (
+                              <ActivityIndicator size="small" color={THEME.colors.primary} />
+                            ) : !isEffectivelyJoined ? (
+                              <Text style={[styles.emptySlotPlusText, styles.emptySlotPlusTextJoin]}>+</Text>
+                            ) : (
+                              <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
+                                <Path
+                                  d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"
+                                  stroke={THEME.colors.textSecondary}
+                                  strokeWidth={1.8}
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                />
+                                <Circle cx="8.5" cy="7" r="4" stroke={THEME.colors.textSecondary} strokeWidth={1.8} />
+                                <Line x1="20" y1="8" x2="20" y2="14" stroke={THEME.colors.textSecondary} strokeWidth={1.8} strokeLinecap="round" />
+                                <Line x1="23" y1="11" x2="17" y2="11" stroke={THEME.colors.textSecondary} strokeWidth={1.8} strokeLinecap="round" />
+                              </Svg>
+                            )}
+                          </View>
+                          <View style={isFullWidthEmpty ? styles.emptySlotTextCol : undefined}>
+                            <Text
+                              style={[
+                                styles.emptySlotCardTitle,
+                                isFullWidthEmpty && styles.emptySlotCardTitleLeft
+                              ]}
+                            >
+                              {!isEffectivelyJoined
+                                ? 'Kosong'
+                                : `Sisa ${emptySlotNumbers.length} Slot Kosong`}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.emptySlotCardSubtitle,
+                                isFullWidthEmpty && styles.emptySlotCardSubtitleLeft
+                              ]}
+                            >
+                              {!isEffectivelyJoined
+                                ? `Gabung Slot #${nextAvailableSlot}`
+                                : 'Undang rekan mabar ke match'}
+                            </Text>
+                            {!isEffectivelyJoined && emptySlotNumbers.length > 1 && !isFullWidthEmpty && (
+                              <Text style={[styles.emptySlotCardHint, styles.emptySlotCardHintJoin]}>
+                                Sisa {emptySlotNumbers.length} slot
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+
+                        {isFullWidthEmpty && (
+                          <View
+                            style={[
+                              styles.emptySlotActionPill,
+                              !isEffectivelyJoined && styles.emptySlotActionPillJoin
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.emptySlotActionPillText,
+                                !isEffectivelyJoined && styles.emptySlotActionPillTextJoin
+                              ]}
+                            >
+                              {!isEffectivelyJoined ? 'Gabung' : 'Undang'}
+                            </Text>
+                          </View>
                         )}
-                      </View>
-                      <Text style={styles.emptySlotCardTitle}>
-                        {!isEffectivelyJoined
-                          ? 'Kosong'
-                          : `Sisa ${emptySlotNumbers.length} Slot Kosong`}
-                      </Text>
-                      <Text style={styles.emptySlotCardSubtitle}>
-                        {!isEffectivelyJoined
-                          ? `Gabung Slot #${nextAvailableSlot}`
-                          : 'Undang rekan mabar ke match'}
-                      </Text>
-                      {!isEffectivelyJoined && emptySlotNumbers.length > 1 && (
-                        <Text style={[styles.emptySlotCardHint, styles.emptySlotCardHintJoin]}>
-                          Sisa {emptySlotNumbers.length} slot
-                        </Text>
-                      )}
-                    </TouchableOpacity>
-                  </View>
-                )}
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })()}
               </View>
             ) : (
               <View style={styles.emptyTeamStateCard}>
@@ -1093,14 +1301,14 @@ export default function LobbyScreen({ route, navigation }: Props) {
               disabled={isSplitting}
             >
               {isSplitting ? (
-                <ActivityIndicator size="small" color={THEME.colors.primary} />
+                <ActivityIndicator size="small" color={THEME.colors.textOnPrimary} />
               ) : (
                 <View style={styles.actionBtnInner}>
                   <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
                     <Path
                       d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"
-                      stroke={THEME.colors.primary}
-                      strokeWidth={2}
+                      stroke={THEME.colors.textOnPrimary}
+                      strokeWidth={2.2}
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
@@ -1130,7 +1338,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                         strokeLinejoin="round"
                       />
                     </Svg>
-                    <Text style={styles.completeSessionBtnText}>Selesaikan Sesi & Buka Rating</Text>
+                    <Text style={styles.completeSessionBtnText}>Selesaikan Sesi</Text>
                   </View>
                 )}
               </TouchableOpacity>
@@ -1138,16 +1346,16 @@ export default function LobbyScreen({ route, navigation }: Props) {
           </View>
         )}
 
-        {/* Action Footer: Dipisah jadi 2 Blok (Blok 1: Status Terkonfirmasi, Blok 2: Aksi Batal Terpisah) */}
+        {/* Action Footer: Status & Patungan dulu, lalu Aksi Destruktif di paling bawah */}
         {(isSessionCancelled || canReview || isEffectivelyJoined) && (
           <View style={styles.footerActionBox}>
             {isSessionCancelled ? (
               <View style={styles.cancelledMatchBanner}>
                 <View style={styles.cancelledIconBox}>
                   <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
-                    <Circle cx="12" cy="12" r="10" stroke="#FF6B6B" strokeWidth={1.9} />
-                    <Line x1="15" y1="9" x2="9" y2="15" stroke="#FF6B6B" strokeWidth={1.9} strokeLinecap="round" />
-                    <Line x1="9" y1="9" x2="15" y2="15" stroke="#FF6B6B" strokeWidth={1.9} strokeLinecap="round" />
+                    <Circle cx="12" cy="12" r="10" stroke={THEME.colors.danger} strokeWidth={1.9} />
+                    <Line x1="15" y1="9" x2="9" y2="15" stroke={THEME.colors.danger} strokeWidth={1.9} strokeLinecap="round" />
+                    <Line x1="9" y1="9" x2="15" y2="15" stroke={THEME.colors.danger} strokeWidth={1.9} strokeLinecap="round" />
                   </Svg>
                 </View>
                 <View style={styles.cancelledTextCol}>
@@ -1158,18 +1366,40 @@ export default function LobbyScreen({ route, navigation }: Props) {
                 </View>
               </View>
             ) : canReview ? (
-              <TouchableOpacity
-                style={[styles.ratingCtaBtn, hasCompletedReview && styles.ratingCtaBtnDone]}
-                activeOpacity={0.8}
-                onPress={handleOpenRating}
-                disabled={hasCompletedReview}
-              >
-                <Text style={[styles.ratingCtaText, hasCompletedReview && styles.ratingCtaTextDone]}>
-                  {hasCompletedReview ? 'Penilaian Terkirim ✓' : 'Beri Rating & Sportivitas'}
-                </Text>
-              </TouchableOpacity>
+              hasCompletedReview ? (
+                <View style={styles.feedbackDoneBanner}>
+                  <View style={styles.joinedCheckBadge}>
+                    <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                      <Path
+                        d="M20 6L9 17l-5-5"
+                        stroke={THEME.colors.success}
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </Svg>
+                  </View>
+                  <View style={styles.joinedTextCol}>
+                    <Text style={styles.joinedBannerText}>Feedback Sudah Terkirim</Text>
+                    <Text style={styles.joinedSubtext}>
+                      Penilaian untuk rekan mainmu sudah tercatat
+                    </Text>
+                  </View>
+                  <StatusBadge label="Selesai" variant="credit" size="sm" />
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={styles.ratingCtaBtn}
+                  activeOpacity={0.8}
+                  onPress={handleOpenRating}
+                >
+                  <Text style={styles.ratingCtaText}>Beri Penilaian & Feedback</Text>
+                </TouchableOpacity>
+              )
             ) : (
               <>
+                <Text style={styles.sectionGroupEyebrow}>STATUS & PATUNGAN</Text>
+
                 {/* BLOK 1: Kartu Status Partisipasi (Murni Info Positif) */}
                 <View style={styles.joinedBanner}>
                   <View style={styles.joinedBannerHeader}>
@@ -1226,7 +1456,195 @@ export default function LobbyScreen({ route, navigation }: Props) {
                   </View>
                 </View>
 
-                {/* BLOK 2: Tombol Destruktif Terpisah di Bawah (Tidak Menempel di Kartu Status) */}
+                {/* BLOK 2: Kartu Pembayaran Patungan */}
+                {hasPaidCost && (() => {
+                  const otherParticipants = participants.filter((p) => p.userId && p.userId !== user?.id);
+                  const paidOthersCount = otherParticipants.filter(
+                    (p) => receiptsByUser.get(p.userId!)?.payment_status === 'VERIFIED'
+                  ).length;
+
+                  const headerBadgeProps: { label: string; variant: 'credit' | 'urgent' | 'slotWarning' | 'neutral' } =
+                    isHostUser
+                      ? otherParticipants.length === 0
+                        ? { label: 'Belum Ada Peserta', variant: 'neutral' }
+                        : paidOthersCount === otherParticipants.length
+                        ? { label: `${paidOthersCount}/${otherParticipants.length} Lunas`, variant: 'credit' }
+                        : { label: `${paidOthersCount}/${otherParticipants.length} Lunas`, variant: 'urgent' }
+                      : myReceipt?.payment_status === 'VERIFIED'
+                      ? { label: 'Lunas', variant: 'credit' }
+                      : myReceipt?.payment_status === 'PENDING_HOST'
+                      ? { label: 'Menunggu Host', variant: 'urgent' }
+                      : myReceipt?.payment_status === 'REJECTED'
+                      ? { label: 'Ditolak', variant: 'slotWarning' }
+                      : { label: 'Belum Upload', variant: 'neutral' };
+
+                  return (
+                  <View style={styles.paymentCard}>
+                    <View style={styles.paymentHeaderRow}>
+                      <View style={styles.paymentTitleCol}>
+                        <Text style={styles.paymentEyebrow}>PATUNGAN SESI</Text>
+                        <Text style={styles.paymentAmount}>
+                          Rp {fullTargetCostPerPlayer.toLocaleString('id-ID')}
+                          <Text style={styles.paymentAmountUnit}> / orang</Text>
+                        </Text>
+                      </View>
+                      <StatusBadge label={headerBadgeProps.label} variant={headerBadgeProps.variant} size="sm" />
+                    </View>
+
+                    {myReceipt && (myReceipt.bank_detected || myReceipt.detected_amount) ? (
+                      <View style={styles.paymentOcrMetaRow}>
+                        <Text style={styles.paymentOcrMetaText}>
+                          {[
+                            myReceipt.bank_detected,
+                            myReceipt.detected_amount
+                              ? `Rp ${myReceipt.detected_amount.toLocaleString('id-ID')}`
+                              : null
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Text>
+                        {myReceipt.signed_url ? (
+                          <TouchableOpacity
+                            activeOpacity={0.75}
+                            onPress={() => setPreviewReceiptUrl(myReceipt.signed_url || null)}
+                          >
+                            <Text style={styles.paymentPreviewLink}>Lihat Struk</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    {!isHostUser && (
+                      <View style={styles.paymentUploadRow}>
+                        <TouchableOpacity
+                          style={[
+                            styles.uploadReceiptBtn,
+                            myReceipt?.payment_status === 'VERIFIED' && styles.uploadReceiptBtnSecondary,
+                            isUploadingReceipt && styles.btnDisabled
+                          ]}
+                          activeOpacity={0.8}
+                          onPress={() => handleUploadReceipt('library')}
+                          disabled={isUploadingReceipt}
+                        >
+                          {isUploadingReceipt ? (
+                            <ActivityIndicator size="small" color={THEME.colors.textOnPrimary} />
+                          ) : (
+                            <Text
+                              style={[
+                                styles.uploadReceiptBtnText,
+                                myReceipt?.payment_status === 'VERIFIED' && { color: THEME.colors.text }
+                              ]}
+                            >
+                              {myReceipt ? 'Upload Ulang Bukti' : 'Upload Bukti Bayar'}
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[styles.cameraReceiptBtn, isUploadingReceipt && styles.btnDisabled]}
+                          activeOpacity={0.8}
+                          onPress={() => handleUploadReceipt('camera')}
+                          disabled={isUploadingReceipt}
+                          accessibilityLabel="Foto Struk dari Kamera"
+                        >
+                          <Svg width={17} height={17} viewBox="0 0 24 24" fill="none">
+                            <Path
+                              d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                              stroke={THEME.colors.primary}
+                              strokeWidth={1.9}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                            <Circle cx={12} cy={13} r={4} stroke={THEME.colors.primary} strokeWidth={1.9} />
+                          </Svg>
+                        </TouchableOpacity>
+                      </View>
+                    )}
+
+                    {isHostUser && participants.some((p) => p.userId && p.userId !== user?.id) && (
+                      <View style={styles.hostReceiptList}>
+                        <Text style={styles.hostReceiptTitle}>Status Bayar Peserta</Text>
+                        {participants
+                          .filter((p) => p.userId && p.userId !== user?.id)
+                          .map((p) => {
+                            const rec = p.userId ? receiptsByUser.get(p.userId) : undefined;
+                            const status = rec?.payment_status || 'UNPAID';
+                            const isBusy = verifyingUserId === p.userId;
+                            const bankShort = rec?.bank_detected ? `${rec.bank_detected.split(' ')[0]} · ` : '';
+                            const hasAmountMismatch =
+                              Boolean(rec?.detected_amount) &&
+                              fullTargetCostPerPlayer > 0 &&
+                              (rec?.detected_amount ?? 0) < fullTargetCostPerPlayer * 0.9;
+                            const subText = rec?.detected_amount
+                              ? `${bankShort}Rp ${rec.detected_amount.toLocaleString('id-ID')}${hasAmountMismatch ? ' · Beda nominal' : ''}`
+                              : status === 'VERIFIED'
+                              ? 'Dikonfirmasi Host'
+                              : status === 'PENDING_HOST'
+                              ? 'Menunggu konfirmasi'
+                              : status === 'REJECTED'
+                              ? 'Ditolak'
+                              : 'Belum kirim bukti';
+
+                            return (
+                              <View key={p.userId} style={styles.hostReceiptRow}>
+                                <View style={styles.hostReceiptInfo}>
+                                  <Text style={styles.hostReceiptName} numberOfLines={1}>
+                                    {p.name}
+                                  </Text>
+                                  <Text
+                                    style={[
+                                      styles.hostReceiptSub,
+                                      status === 'PENDING_HOST' && { color: THEME.colors.warning }
+                                    ]}
+                                  >
+                                    {subText}
+                                  </Text>
+                                </View>
+
+                                <View style={styles.hostReceiptActions}>
+                                  {rec?.signed_url ? (
+                                    <TouchableOpacity
+                                      onPress={() => setPreviewReceiptUrl(rec.signed_url || null)}
+                                      style={styles.hostReceiptLinkChip}
+                                      activeOpacity={0.75}
+                                    >
+                                      <Text style={styles.hostReceiptLinkText}>Struk ↗</Text>
+                                    </TouchableOpacity>
+                                  ) : null}
+
+                                  {status !== 'VERIFIED' && p.userId ? (
+                                    <TouchableOpacity
+                                      disabled={isBusy}
+                                      onPress={() => promptHostVerifyReceipt(p.userId!, p.name, rec)}
+                                      style={[
+                                        styles.hostMiniBtn,
+                                        status === 'PENDING_HOST' && styles.hostMiniBtnVerify
+                                      ]}
+                                      activeOpacity={0.75}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.hostMiniBtnText,
+                                          status === 'PENDING_HOST' && { color: THEME.colors.success }
+                                        ]}
+                                      >
+                                        {isBusy ? '...' : status === 'PENDING_HOST' ? 'Konfirmasi' : 'Tandai Lunas'}
+                                      </Text>
+                                    </TouchableOpacity>
+                                  ) : (
+                                    <StatusBadge label="Lunas" variant="credit" size="sm" />
+                                  )}
+                                </View>
+                              </View>
+                            );
+                          })}
+                      </View>
+                    )}
+                  </View>
+                  );
+                })()}
+
+                {/* BLOK 3: Tombol Destruktif Terpisah di Paling Bawah */}
                 <View style={styles.leaveActionBox}>
                   {!isHostUser ? (
                     <TouchableOpacity
@@ -1236,20 +1654,20 @@ export default function LobbyScreen({ route, navigation }: Props) {
                       disabled={isLeaving}
                     >
                       {isLeaving ? (
-                        <ActivityIndicator size="small" color="#FF6B6B" />
+                        <ActivityIndicator size="small" color={THEME.colors.danger} />
                       ) : (
                         <>
                           <Svg width={13} height={13} viewBox="0 0 24 24" fill="none">
                             <Path
                               d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"
-                              stroke="#FF6B6B"
+                              stroke={THEME.colors.danger}
                               strokeWidth={2}
                               strokeLinecap="round"
                               strokeLinejoin="round"
                             />
                             <Path
                               d="M16 17l5-5-5-5"
-                              stroke="#FF6B6B"
+                              stroke={THEME.colors.danger}
                               strokeWidth={2}
                               strokeLinecap="round"
                               strokeLinejoin="round"
@@ -1259,7 +1677,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                               y1="12"
                               x2="9"
                               y2="12"
-                              stroke="#FF6B6B"
+                              stroke={THEME.colors.danger}
                               strokeWidth={2}
                               strokeLinecap="round"
                             />
@@ -1276,13 +1694,13 @@ export default function LobbyScreen({ route, navigation }: Props) {
                       disabled={isCancellingSession}
                     >
                       {isCancellingSession ? (
-                        <ActivityIndicator size="small" color="#FF6B6B" />
+                        <ActivityIndicator size="small" color={THEME.colors.danger} />
                       ) : (
                         <>
                           <Svg width={13} height={13} viewBox="0 0 24 24" fill="none">
-                            <Circle cx="12" cy="12" r="10" stroke="#FF6B6B" strokeWidth={2} />
-                            <Line x1="15" y1="9" x2="9" y2="15" stroke="#FF6B6B" strokeWidth={2} strokeLinecap="round" />
-                            <Line x1="9" y1="9" x2="15" y2="15" stroke="#FF6B6B" strokeWidth={2} strokeLinecap="round" />
+                            <Circle cx="12" cy="12" r="10" stroke={THEME.colors.danger} strokeWidth={2} />
+                            <Line x1="15" y1="9" x2="9" y2="15" stroke={THEME.colors.danger} strokeWidth={2} strokeLinecap="round" />
+                            <Line x1="9" y1="9" x2="15" y2="15" stroke={THEME.colors.danger} strokeWidth={2} strokeLinecap="round" />
                           </Svg>
                           <Text style={styles.cancelSessionBtnText}>Batalkan Seluruh Sesi</Text>
                         </>
@@ -1295,6 +1713,32 @@ export default function LobbyScreen({ route, navigation }: Props) {
           </View>
         )}
       </ScrollView>
+
+      {/* Receipt Image Preview Modal */}
+      <Modal
+        visible={!!previewReceiptUrl}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewReceiptUrl(null)}
+      >
+        <View style={[styles.receiptModalBackdrop, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
+          <View style={styles.receiptModalBox}>
+            <View style={styles.receiptModalHeader}>
+              <Text style={styles.receiptModalTitle}>Bukti Transfer</Text>
+              <TouchableOpacity onPress={() => setPreviewReceiptUrl(null)}>
+                <Text style={styles.receiptModalClose}>Tutup</Text>
+              </TouchableOpacity>
+            </View>
+            {previewReceiptUrl ? (
+              <Image
+                source={{ uri: previewReceiptUrl }}
+                style={styles.receiptPreviewImage}
+                resizeMode="contain"
+              />
+            ) : null}
+          </View>
+        </View>
+      </Modal>
 
       {/* Wave 4: Rating & Sportivitas Modal */}
       <RatingModal
@@ -1428,10 +1872,9 @@ const styles = StyleSheet.create({
   // Empty State untuk filter Tim yang belum ada pemain
   emptyTeamStateCard: {
     backgroundColor: THEME.colors.card,
-    borderRadius: 12,
+    borderRadius: THEME.radius.lg,
     borderWidth: 1,
     borderColor: THEME.colors.cardBorder,
-    borderStyle: 'dashed',
     paddingVertical: 24,
     paddingHorizontal: 16,
     alignItems: 'center',
@@ -1465,42 +1908,65 @@ const styles = StyleSheet.create({
     includeFontPadding: false
   },
 
-  // Empty Slot Card (Grid 2-Kolom Simetris)
+  // Empty Slot Card (Grid 2-Kolom Simetris / Horizontal Compact Bar jika genap)
   emptySlotCard: {
     flex: 1,
     minHeight: 132,
-    borderRadius: 16,
-    borderWidth: 1.2,
-    borderStyle: 'dashed',
+    borderRadius: THEME.radius.lg,
+    borderWidth: 1,
     padding: 13,
     alignItems: 'center',
     justifyContent: 'center'
+  },
+  emptySlotCardHorizontal: {
+    minHeight: 68,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 12
+  },
+  emptySlotVerticalCenter: {
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  emptySlotHorizontalLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12
+  },
+  emptySlotTextCol: {
+    flex: 1
   },
   emptySlotCardJoin: {
     backgroundColor: 'rgba(213, 255, 64, 0.03)',
     borderColor: 'rgba(213, 255, 64, 0.35)'
   },
   emptySlotCardInvite: {
-    backgroundColor: 'rgba(255, 255, 255, 0.02)',
-    borderColor: 'rgba(255, 255, 255, 0.16)'
+    backgroundColor: THEME.colors.card,
+    borderColor: THEME.colors.cardBorder
   },
   emptySlotPlusCircle: {
     width: 34,
     height: 34,
     borderRadius: 17,
     borderWidth: 1,
-    borderStyle: 'dashed',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8
+  },
+  emptySlotPlusCircleInline: {
+    marginBottom: 0
   },
   emptySlotPlusCircleJoin: {
     backgroundColor: 'rgba(213, 255, 64, 0.10)',
     borderColor: 'rgba(213, 255, 64, 0.45)'
   },
   emptySlotPlusCircleInvite: {
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
-    borderColor: 'rgba(255, 255, 255, 0.25)'
+    backgroundColor: THEME.colors.cardElevated,
+    borderColor: THEME.colors.borderStrong
   },
   emptySlotPlusText: {
     fontFamily: THEME.typography.fonts.bold,
@@ -1521,6 +1987,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     includeFontPadding: false
   },
+  emptySlotCardTitleLeft: {
+    textAlign: 'left'
+  },
   emptySlotCardSubtitle: {
     fontFamily: THEME.typography.fonts.regular,
     fontSize: 10.5,
@@ -1528,6 +1997,30 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 2,
     includeFontPadding: false
+  },
+  emptySlotCardSubtitleLeft: {
+    textAlign: 'left'
+  },
+  emptySlotActionPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder
+  },
+  emptySlotActionPillJoin: {
+    backgroundColor: THEME.colors.primarySoft,
+    borderColor: THEME.colors.primaryBorder
+  },
+  emptySlotActionPillText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  emptySlotActionPillTextJoin: {
+    color: THEME.colors.primary
   },
   emptySlotCardHint: {
     fontFamily: THEME.typography.fonts.semiBold,
@@ -1551,14 +2044,12 @@ const styles = StyleSheet.create({
   },
   hostActionsStack: {
     gap: 10,
-    marginBottom: 10
+    marginBottom: 14
   },
   balancerBtn: {
-    backgroundColor: 'rgba(213, 255, 64, 0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(213, 255, 64, 0.35)',
-    borderRadius: 14,
-    height: 46,
+    backgroundColor: THEME.colors.primary,
+    borderRadius: THEME.components.buttonPrimary.borderRadius,
+    height: THEME.components.buttonPrimary.height,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -1566,7 +2057,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.successSoft,
     borderWidth: 1,
     borderColor: THEME.colors.successBorder,
-    borderRadius: 14,
+    borderRadius: THEME.radius.md,
     height: 46,
     alignItems: 'center',
     justifyContent: 'center'
@@ -1578,17 +2069,14 @@ const styles = StyleSheet.create({
     includeFontPadding: false
   },
   balancerBtnText: {
-    fontFamily: THEME.typography.fonts.bold,
-    fontSize: 12.5,
-    color: THEME.colors.primary,
-    includeFontPadding: false
+    ...THEME.typography.button,
+    color: THEME.colors.textOnPrimary
   },
   shareBtn: {
-    backgroundColor: '#141720',
+    backgroundColor: THEME.colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    borderTopColor: 'rgba(255, 255, 255, 0.14)',
-    borderRadius: 14,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.md,
     height: 46,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1608,12 +2096,17 @@ const styles = StyleSheet.create({
   footerActionBox: {
     marginTop: 4
   },
+  sectionGroupEyebrow: {
+    ...THEME.typography.micro,
+    color: THEME.colors.textMuted,
+    marginBottom: 10,
+    marginTop: 4
+  },
   joinedBanner: {
-    backgroundColor: '#141720',
+    backgroundColor: THEME.colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    borderTopColor: 'rgba(255, 255, 255, 0.14)',
-    borderRadius: 18,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.lg,
     padding: 15
   },
   joinedBannerHeader: {
@@ -1624,10 +2117,10 @@ const styles = StyleSheet.create({
   joinedCheckBadge: {
     width: 36,
     height: 36,
-    borderRadius: 11,
+    borderRadius: THEME.radius.md,
     backgroundColor: 'rgba(0, 245, 155, 0.12)',
     borderWidth: 1,
-    borderColor: 'rgba(0, 245, 155, 0.30)',
+    borderColor: THEME.colors.successBorder,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -1637,7 +2130,7 @@ const styles = StyleSheet.create({
   joinedBannerText: {
     fontFamily: THEME.typography.fonts.bold,
     fontSize: 13.5,
-    color: '#FFFFFF',
+    color: THEME.colors.text,
     includeFontPadding: false
   },
   joinedSubtext: {
@@ -1659,31 +2152,34 @@ const styles = StyleSheet.create({
     includeFontPadding: false
   },
   leaveActionBox: {
-    marginTop: 10
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border
   },
   leaveSlotBtn: {
-    height: 42,
-    borderRadius: 12,
+    height: 44,
+    borderRadius: THEME.radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.24)',
-    backgroundColor: 'rgba(255, 59, 48, 0.06)',
+    borderColor: THEME.colors.dangerBorder,
+    backgroundColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6
   },
   leaveSlotBtnText: {
-    fontFamily: THEME.typography.fonts.semiBold,
+    fontFamily: THEME.typography.fonts.bold,
     fontSize: 12.5,
-    color: '#FF6B6B',
+    color: THEME.colors.danger,
     includeFontPadding: false
   },
   cancelSessionBtn: {
-    height: 42,
-    borderRadius: 12,
+    height: 44,
+    borderRadius: THEME.radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.30)',
-    backgroundColor: 'rgba(255, 59, 48, 0.09)',
+    borderColor: THEME.colors.dangerBorder,
+    backgroundColor: 'transparent',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1692,26 +2188,26 @@ const styles = StyleSheet.create({
   cancelSessionBtnText: {
     fontFamily: THEME.typography.fonts.bold,
     fontSize: 12.5,
-    color: '#FF6B6B',
+    color: THEME.colors.danger,
     includeFontPadding: false
   },
   cancelledMatchBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#141720',
+    backgroundColor: THEME.colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.30)',
-    borderRadius: 18,
+    borderColor: THEME.colors.dangerBorder,
+    borderRadius: THEME.radius.lg,
     padding: 15
   },
   cancelledIconBox: {
     width: 36,
     height: 36,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255, 59, 48, 0.12)',
+    borderRadius: THEME.radius.md,
+    backgroundColor: THEME.colors.dangerFill,
     borderWidth: 1,
-    borderColor: 'rgba(255, 59, 48, 0.30)',
+    borderColor: THEME.colors.dangerBorder,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -1721,7 +2217,7 @@ const styles = StyleSheet.create({
   cancelledMatchTitle: {
     fontFamily: THEME.typography.fonts.bold,
     fontSize: 13.5,
-    color: '#FF6B6B',
+    color: THEME.colors.danger,
     includeFontPadding: false
   },
   cancelledMatchSubtext: {
@@ -1732,6 +2228,16 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     includeFontPadding: false
   },
+  feedbackDoneBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.lg,
+    padding: 15
+  },
   ratingCtaBtn: {
     backgroundColor: THEME.colors.accent,
     height: THEME.components.buttonPrimary.height,
@@ -1741,15 +2247,211 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.accentBorder
   },
-  ratingCtaBtnDone: {
-    backgroundColor: THEME.colors.successSoft,
-    borderColor: THEME.colors.successBorder
-  },
   ratingCtaText: {
     ...THEME.typography.button,
     color: THEME.colors.text
   },
-  ratingCtaTextDone: {
-    color: THEME.colors.success
+
+  // FR-12 Payment Receipt Gatekeeper Card
+  paymentCard: {
+    marginTop: 12,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.lg,
+    padding: 16,
+    gap: 10
+  },
+  paymentHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between'
+  },
+  paymentTitleCol: {
+    gap: 2
+  },
+  paymentEyebrow: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 10,
+    color: THEME.colors.textMuted,
+    letterSpacing: 0.7,
+    includeFontPadding: false
+  },
+  paymentAmount: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 16,
+    color: THEME.colors.text,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
+  },
+  paymentAmountUnit: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 11.5,
+    color: THEME.colors.textMuted
+  },
+  paymentOcrMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border
+  },
+  paymentOcrMetaText: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 11,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false,
+    flex: 1
+  },
+  paymentPreviewLink: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11.5,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  paymentUploadRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2
+  },
+  uploadReceiptBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  uploadReceiptBtnSecondary: {
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)'
+  },
+  uploadReceiptBtnText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 12.5,
+    color: THEME.colors.textOnPrimary,
+    includeFontPadding: false
+  },
+  cameraReceiptBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: 'rgba(213, 255, 64, 0.30)',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  hostReceiptList: {
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border,
+    gap: 8
+  },
+  hostReceiptTitle: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  hostReceiptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8
+  },
+  hostReceiptInfo: {
+    flex: 1,
+    gap: 1
+  },
+  hostReceiptName: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 12.5,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  hostReceiptSub: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 11,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  hostReceiptActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10
+  },
+  hostReceiptLinkChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder
+  },
+  hostReceiptLinkText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  hostMiniBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder
+  },
+  hostMiniBtnVerify: {
+    borderColor: THEME.colors.successBorder,
+    backgroundColor: THEME.colors.successSoft
+  },
+  hostMiniBtnText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  receiptModalBackdrop: {
+    flex: 1,
+    backgroundColor: THEME.colors.overlay,
+    justifyContent: 'center',
+    padding: 20
+  },
+  receiptModalBox: {
+    backgroundColor: THEME.colors.card,
+    borderRadius: THEME.radius.lg,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    padding: 16,
+    gap: 12
+  },
+  receiptModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between'
+  },
+  receiptModalTitle: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 15,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  receiptModalClose: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  receiptPreviewImage: {
+    width: '100%',
+    height: 420,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.background
   }
 });

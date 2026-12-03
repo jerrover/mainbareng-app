@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   StyleProp,
   ViewStyle,
-  Platform,
   Image
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -47,13 +46,13 @@ export default function PlayerCard({
   }, [avatarUrl]);
   const isTeamA = team === 'A';
   const isTeamB = team === 'B';
-  const teamColor = isTeamA ? '#38BDF8' : isTeamB ? '#F43F5E' : '#8A94A6';
+  const teamColor = isTeamA ? '#38BDF8' : isTeamB ? '#F43F5E' : THEME.colors.textMuted;
   const avatarRing = isTeamA
     ? 'rgba(56, 189, 248, 0.5)'
     : isTeamB
     ? 'rgba(244, 63, 94, 0.5)'
-    : 'rgba(138, 148, 166, 0.35)';
-  const teamLabel = team ? `Tim ${team}` : 'Belum dibagi';
+    : THEME.colors.cardBorder;
+  const teamLabel = team ? `Tim ${team}` : 'Menunggu Tim';
 
   const initials = name
     .trim()
@@ -65,7 +64,7 @@ export default function PlayerCard({
 
   const slotStr = String(slot).padStart(2, '0');
   const ovrTier = getPointGrade(ovr);
-  const creditColor = creditScore >= 90 ? '#C0C2B8' : THEME.colors.warning;
+  const creditColor = creditScore >= 80 ? THEME.colors.textSecondary : THEME.colors.warning;
 
   return (
     <TouchableOpacity
@@ -77,9 +76,6 @@ export default function PlayerCard({
       activeOpacity={onPress ? 0.78 : 1}
       onPress={onPress}
     >
-      {/* Short Team Top Accent Notch (28px) */}
-      <View style={[styles.topNotch, { backgroundColor: teamColor }]} />
-
       {/* Ghost Jersey Slot Number */}
       <Text style={styles.ghostSlotText} pointerEvents="none">
         {slotStr}
@@ -125,8 +121,8 @@ export default function PlayerCard({
       {/* Bottom Hairline Rail: Team Label + SVG Shield Credit Score */}
       <View style={styles.bottomRail}>
         <View style={styles.teamLabelRow}>
-          <View style={[styles.teamDot, { backgroundColor: teamColor }]} />
-          <Text style={[styles.teamLabelText, { color: teamColor }]}>
+          {team ? <View style={[styles.teamDot, { backgroundColor: teamColor }]} /> : null}
+          <Text style={[styles.teamLabelText, { color: team ? teamColor : THEME.colors.textMuted }]}>
             {teamLabel}
           </Text>
         </View>
@@ -135,7 +131,7 @@ export default function PlayerCard({
           <Svg width={11} height={11} viewBox="0 0 24 24" fill="none">
             <Path
               d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-              stroke="#8A94A6"
+              stroke={THEME.colors.textMuted}
               strokeWidth={2}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -155,28 +151,19 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 150,
     minHeight: 132,
-    backgroundColor: '#141720',
-    borderRadius: 16,
+    backgroundColor: THEME.colors.card,
+    borderRadius: THEME.radius.lg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    borderTopColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: THEME.colors.cardBorder,
     padding: 13,
     justifyContent: 'space-between',
     overflow: 'hidden',
     position: 'relative'
   },
   currentUserBorder: {
-    borderColor: 'rgba(213, 255, 64, 0.45)',
-    backgroundColor: 'rgba(213, 255, 64, 0.03)'
-  },
-  topNotch: {
-    position: 'absolute',
-    top: 0,
-    left: 14,
-    width: 28,
-    height: 2.5,
-    borderBottomLeftRadius: 2,
-    borderBottomRightRadius: 2
+    borderWidth: 1.5,
+    borderColor: THEME.colors.primaryBorder,
+    backgroundColor: THEME.colors.card
   },
   ghostSlotText: {
     position: 'absolute',
@@ -184,7 +171,7 @@ const styles = StyleSheet.create({
     right: 6,
     fontFamily: THEME.typography.fonts.extraBold,
     fontSize: 48,
-    color: 'rgba(255, 255, 255, 0.035)',
+    color: 'rgba(255, 255, 255, 0.04)',
     letterSpacing: -2,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false
@@ -199,7 +186,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#1B1F2B',
+    backgroundColor: THEME.colors.cardElevated,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
@@ -210,8 +197,7 @@ const styles = StyleSheet.create({
     height: '100%'
   },
   avatarText: {
-    fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif-medium',
-    fontWeight: '700',
+    fontFamily: THEME.typography.fonts.bold,
     fontSize: 12,
     includeFontPadding: false
   },
@@ -221,7 +207,7 @@ const styles = StyleSheet.create({
   ovrValue: {
     fontFamily: THEME.typography.fonts.extraBold,
     fontSize: 21,
-    color: '#FFFFFF',
+    color: THEME.colors.text,
     lineHeight: 23,
     fontVariant: ['tabular-nums'],
     includeFontPadding: false

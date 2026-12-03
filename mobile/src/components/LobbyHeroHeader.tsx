@@ -171,15 +171,29 @@ export default function LobbyHeroHeader({
           <Text style={styles.eyebrowSchedule}>
             {sportLabel} · {kickoffStr.toUpperCase()}
           </Text>
-          <Text
+          <View
             style={[
-              styles.eyebrowRemaining,
-              status === 'COMPLETED' && { color: THEME.colors.success },
-              status === 'CANCELLED' && { color: '#FF6B6B' }
+              styles.remainingPill,
+              status === 'COMPLETED' && {
+                backgroundColor: THEME.colors.successSoft,
+                borderColor: THEME.colors.successBorder
+              },
+              status === 'CANCELLED' && {
+                backgroundColor: THEME.colors.dangerSoft,
+                borderColor: THEME.colors.dangerBorder
+              }
             ]}
           >
-            {status === 'COMPLETED' ? 'Match Selesai' : remainingStr}
-          </Text>
+            <Text
+              style={[
+                styles.eyebrowRemaining,
+                status === 'COMPLETED' && { color: THEME.colors.success },
+                status === 'CANCELLED' && { color: THEME.colors.danger }
+              ]}
+            >
+              {status === 'COMPLETED' ? 'Match Selesai' : remainingStr}
+            </Text>
+          </View>
         </View>
 
         {/* Match Title */}
@@ -286,19 +300,25 @@ const styles = StyleSheet.create({
     marginBottom: 10
   },
   iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    width: 40,
+    height: 40,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.card,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.07)',
+    borderColor: THEME.colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center'
   },
   topCenter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.border
   },
   roomCodeText: {
     fontFamily: THEME.typography.fonts.semiBold,
@@ -326,11 +346,10 @@ const styles = StyleSheet.create({
   },
 
   heroCard: {
-    backgroundColor: '#141720',
-    borderRadius: 20,
+    backgroundColor: THEME.colors.card,
+    borderRadius: THEME.radius.lg,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    borderTopColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: THEME.colors.cardBorder,
     padding: 18,
     overflow: 'hidden',
     position: 'relative'
@@ -356,9 +375,17 @@ const styles = StyleSheet.create({
     letterSpacing: 0.9,
     includeFontPadding: false
   },
+  remainingPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.warningSoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.warningBorder
+  },
   eyebrowRemaining: {
-    fontFamily: THEME.typography.fonts.semiBold,
-    fontSize: 11,
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 10,
     color: THEME.colors.warning,
     includeFontPadding: false
   },
@@ -398,12 +425,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: THEME.radius.full,
     borderWidth: 1,
-    borderColor: 'rgba(213, 255, 64, 0.35)',
-    backgroundColor: 'rgba(213, 255, 64, 0.12)'
+    borderColor: THEME.colors.cardBorder,
+    backgroundColor: THEME.colors.cardElevated
   },
   mapsLinkText: {
     fontFamily: THEME.typography.fonts.bold,

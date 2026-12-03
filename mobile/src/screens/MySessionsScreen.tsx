@@ -10,12 +10,14 @@ import {
   Linking
 } from 'react-native';
 import Svg, { Path, Circle, Line, Polyline, Rect } from 'react-native-svg';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../theme';
 import { MainTabScreenProps } from '../navigation/types';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
-import { ApiSession } from '../services/api';
+import { useReviewBadgeStore } from '../store/reviewBadgeStore';
+import { api, ApiSession } from '../services/api';
 import { syncSessionReminders } from '../services/notifications';
 
 type Props = MainTabScreenProps<'MySessions'>;
@@ -312,6 +314,10 @@ function SkeletonLoader() {
 
 export default function MySessionsScreen({ navigation }: Props) {
   const { user } = useAuthStore();
+  const insets = useSafeAreaInsets();
+  const pendingCount = useReviewBadgeStore((s) => s.pendingCount);
+  const pendingSessionIds = useReviewBadgeStore((s) => s.pendingSessionIds);
+  const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
 
   const [activeSegment, setActiveSegment] = useState<TabSegment>('active');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -328,10 +334,14 @@ export default function MySessionsScreen({ navigation }: Props) {
       if (!user?.id) {
         setActiveSessions([]);
         setHistorySessions([]);
+        refreshPendingReviews(null);
         setIsLoading(false);
         setIsRefreshing(false);
         return;
       }
+
+      // Sweep sesi yang sudah melewati end_time + 15m jeda sebelum ambil data
+      await api.triggerAutoClose();
 
       // 1. Ambil session_id yang diikuti oleh user
       const { data: participations, error: partErr } = await supabase
@@ -406,6 +416,7 @@ export default function MySessionsScreen({ navigation }: Props) {
 
       setActiveSessions(activeList);
       setHistorySessions(historyList);
+      refreshPendingReviews(user.id);
 
       syncSessionReminders(
         activeList.map((s) => ({
@@ -450,6 +461,14 @@ export default function MySessionsScreen({ navigation }: Props) {
       supabase.removeChannel(channel);
     };
   }, [loadMySessions]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (user?.id) {
+        refreshPendingReviews(user.id);
+      }
+    }, [user?.id, refreshPendingReviews])
+  );
 
   const handleOpenMaps = (mapsUrl?: string | null, venueName?: string) => {
     if (mapsUrl) {
@@ -696,12 +715,49 @@ export default function MySessionsScreen({ navigation }: Props) {
           <Text style={[styles.tabCount, activeSegment === 'history' && styles.tabCountActive]}>
             {historySessions.length}
           </Text>
+          {pendingCount > 0 && <View style={styles.tabPendingDot} />}
         </TouchableOpacity>
       </View>
 
+      {pendingCount > 0 && !!user && (
+        <TouchableOpacity
+          style={styles.reviewNudgeBanner}
+          activeOpacity={0.85}
+          onPress={() => {
+            const targetId = pendingSessionIds[0];
+            const targetSess = historySessions.find((s) => s.id === targetId);
+            if (targetSess) {
+              handleOpenLobby(targetSess);
+            } else if (targetId) {
+              navigation.navigate('Lobby', { sessionId: targetId });
+            } else {
+              setActiveSegment('history');
+            }
+          }}
+        >
+          <View style={styles.reviewNudgeLeft}>
+            <View style={styles.reviewNudgeCountBox}>
+              <Text style={styles.reviewNudgeCountText}>{pendingCount}</Text>
+            </View>
+            <View style={styles.reviewNudgeTextCol}>
+              <Text style={styles.reviewNudgeTitle}>
+                {pendingCount} sesi belum dinilai
+              </Text>
+              <Text style={styles.reviewNudgeSubtitle}>
+                Beri penilaian &amp; feedback untuk teman mainmu.
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.reviewNudgeCta}>Beri Nilai</Text>
+        </TouchableOpacity>
+      )}
+
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: Math.max(insets.bottom + 28, 44) }
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -898,7 +954,9 @@ export default function MySessionsScreen({ navigation }: Props) {
                             <View
                               style={[
                                 styles.historyStatusPill,
-                                isCancelled
+                                pendingSessionIds.includes(session.id)
+                                  ? styles.historyStatusPillPending
+                                  : isCancelled
                                   ? styles.historyStatusPillCancelled
                                   : styles.historyStatusPillCompleted
                               ]}
@@ -906,12 +964,18 @@ export default function MySessionsScreen({ navigation }: Props) {
                               <Text
                                 style={[
                                   styles.historyStatus,
-                                  isCancelled
+                                  pendingSessionIds.includes(session.id)
+                                    ? { color: THEME.colors.primary }
+                                    : isCancelled
                                     ? { color: '#FF6B63' }
                                     : { color: THEME.colors.success }
                                 ]}
                               >
-                                {isCancelled ? 'DIBATALKAN' : 'SELESAI'}
+                                {pendingSessionIds.includes(session.id)
+                                  ? 'BELUM DINILAI'
+                                  : isCancelled
+                                  ? 'DIBATALKAN'
+                                  : 'SELESAI'}
                               </Text>
                             </View>
                           </View>
@@ -1370,8 +1434,75 @@ const styles = StyleSheet.create({
   historyStatusPillCompleted: {
     backgroundColor: 'rgba(0, 245, 155, 0.12)'
   },
+  historyStatusPillPending: {
+    backgroundColor: 'rgba(213, 255, 64, 0.14)'
+  },
   historyStatusPillCancelled: {
     backgroundColor: 'rgba(255, 59, 48, 0.14)'
+  },
+  tabPendingDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: THEME.colors.primary,
+    marginLeft: 2
+  },
+  reviewNudgeBanner: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 2,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: '#151924',
+    borderWidth: 1,
+    borderColor: 'rgba(213, 255, 64, 0.35)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10
+  },
+  reviewNudgeLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1
+  },
+  reviewNudgeCountBox: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  reviewNudgeCountText: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 13,
+    color: THEME.colors.textOnPrimary,
+    includeFontPadding: false
+  },
+  reviewNudgeTextCol: {
+    flex: 1,
+    gap: 2
+  },
+  reviewNudgeTitle: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  reviewNudgeSubtitle: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 11,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  reviewNudgeCta: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 12,
+    color: THEME.colors.primary,
+    includeFontPadding: false
   },
   historyStatus: {
     fontFamily: THEME.typography.fonts.bold,

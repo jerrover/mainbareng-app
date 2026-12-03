@@ -13,7 +13,7 @@ import {
   useWindowDimensions
 } from 'react-native';
 import Svg, { Path, Circle, Line, Polyline, Rect } from 'react-native-svg';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../theme';
 import { MainTabScreenProps } from '../navigation/types';
 import { api, ApiSession } from '../services/api';
@@ -295,6 +295,7 @@ const CATEGORY_EMPTY_ICONS: Record<string, string> = {
 
 export default function ExploreScreen({ navigation }: Props) {
   const { user } = useAuthStore();
+  const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const bentoCardWidth = (screenWidth - 40 - 10) / 2;
 
@@ -636,7 +637,10 @@ export default function ExploreScreen({ navigation }: Props) {
 
       <FlatList
         style={styles.container}
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: Math.max(insets.bottom + 28, 44) }
+        ]}
         data={isLoading || errorMessage ? [] : todaySessions}
         keyExtractor={(item) => item.id}
         showsVerticalScrollIndicator={false}
@@ -645,7 +649,7 @@ export default function ExploreScreen({ navigation }: Props) {
         initialNumToRender={6}
         maxToRenderPerBatch={6}
         windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
+        removeClippedSubviews={false}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -685,8 +689,13 @@ export default function ExploreScreen({ navigation }: Props) {
                       style={styles.horizontalScrollFix}
                       contentContainerStyle={styles.heroCarouselContent}
                       initialNumToRender={4}
-                      renderItem={({ item: s, index: idx }) => {
-                        const isFirst = idx === 0;
+                      removeClippedSubviews={false}
+                      getItemLayout={(_, index) => ({
+                        length: 302,
+                        offset: 302 * index,
+                        index
+                      })}
+                      renderItem={({ item: s }) => {
                     const sport = getSportLabel(s.activity_type);
                     const format = getFormatLabel(s.activity_type, s.max_slots);
                     const timeStr = formatTimeHHMM(s.start_time);
@@ -699,17 +708,14 @@ export default function ExploreScreen({ navigation }: Props) {
                         key={s.id}
                         activeOpacity={0.9}
                         onPress={() => handleOpenLobby(s)}
-                        style={[
-                          styles.heroCard,
-                          isFirst ? styles.heroCardVolt : styles.heroCardDark
-                        ]}
+                        style={[styles.heroCard, styles.heroCardVolt]}
                       >
-                        <SportWatermark sport={sport} dark={isFirst} />
+                        <SportWatermark sport={sport} dark />
 
                         <Text
                           style={[
                             styles.heroGhostFormat,
-                            { color: isFirst ? 'rgba(10,11,14,0.06)' : 'rgba(255,255,255,0.03)' }
+                            { color: 'rgba(10,11,14,0.06)' }
                           ]}
                         >
                           {format}
@@ -720,7 +726,7 @@ export default function ExploreScreen({ navigation }: Props) {
                           <Text
                             style={[
                               styles.heroSportMeta,
-                              { color: isFirst ? THEME.colors.textOnPrimary : THEME.colors.text }
+                              { color: THEME.colors.textOnPrimary }
                             ]}
                           >
                             {sport.toUpperCase()} {format}
@@ -728,11 +734,7 @@ export default function ExploreScreen({ navigation }: Props) {
                           <Text
                             style={[
                               styles.heroUrgencyText,
-                              {
-                                color: isFirst
-                                  ? 'rgba(10,11,14,0.8)'
-                                  : THEME.colors.warning
-                              }
+                              { color: 'rgba(10,11,14,0.8)' }
                             ]}
                           >
                             Kurang {stats.remaining} pemain
@@ -744,7 +746,7 @@ export default function ExploreScreen({ navigation }: Props) {
                           <Text
                             style={[
                               styles.heroKickoff,
-                              { color: isFirst ? THEME.colors.textOnPrimary : THEME.colors.text }
+                              { color: THEME.colors.textOnPrimary }
                             ]}
                           >
                             {timeStr}
@@ -753,7 +755,7 @@ export default function ExploreScreen({ navigation }: Props) {
                             numberOfLines={2}
                             style={[
                               styles.heroTitle,
-                              { color: isFirst ? THEME.colors.textOnPrimary : THEME.colors.text }
+                              { color: THEME.colors.textOnPrimary }
                             ]}
                           >
                             {s.title}
@@ -762,11 +764,7 @@ export default function ExploreScreen({ navigation }: Props) {
                             numberOfLines={1}
                             style={[
                               styles.heroVenue,
-                              {
-                                color: isFirst
-                                  ? 'rgba(10,11,14,0.75)'
-                                  : THEME.colors.textMuted
-                              }
+                              { color: 'rgba(10,11,14,0.75)' }
                             ]}
                           >
                             {venue}
@@ -777,22 +775,14 @@ export default function ExploreScreen({ navigation }: Props) {
                         <View
                           style={[
                             styles.heroGrid,
-                            {
-                              borderTopColor: isFirst
-                                ? 'rgba(10,11,14,0.15)'
-                                : 'rgba(255,255,255,0.08)'
-                            }
+                            { borderTopColor: 'rgba(10,11,14,0.15)' }
                           ]}
                         >
                           <View style={styles.heroGridCol}>
                             <Text
                               style={[
                                 styles.heroGridLabel,
-                                {
-                                  color: isFirst
-                                    ? 'rgba(10,11,14,0.6)'
-                                    : THEME.colors.textMuted
-                                }
+                                { color: 'rgba(10,11,14,0.6)' }
                               ]}
                             >
                               MIN. SKOR
@@ -800,7 +790,7 @@ export default function ExploreScreen({ navigation }: Props) {
                             <Text
                               style={[
                                 styles.heroGridValue,
-                                { color: isFirst ? THEME.colors.textOnPrimary : THEME.colors.text }
+                                { color: THEME.colors.textOnPrimary }
                               ]}
                             >
                               {s.min_credit_score ?? 70}+
@@ -810,21 +800,13 @@ export default function ExploreScreen({ navigation }: Props) {
                           <View
                             style={[
                               styles.heroGridColMid,
-                              {
-                                borderColor: isFirst
-                                  ? 'rgba(10,11,14,0.15)'
-                                  : 'rgba(255,255,255,0.08)'
-                              }
+                              { borderColor: 'rgba(10,11,14,0.15)' }
                             ]}
                           >
                             <Text
                               style={[
                                 styles.heroGridLabel,
-                                {
-                                  color: isFirst
-                                    ? 'rgba(10,11,14,0.6)'
-                                    : THEME.colors.textMuted
-                                }
+                                { color: 'rgba(10,11,14,0.6)' }
                               ]}
                             >
                               PEMAIN
@@ -832,18 +814,14 @@ export default function ExploreScreen({ navigation }: Props) {
                             <Text
                               style={[
                                 styles.heroGridValue,
-                                { color: isFirst ? THEME.colors.textOnPrimary : THEME.colors.text }
+                                { color: THEME.colors.textOnPrimary }
                               ]}
                             >
                               {String(stats.filled).padStart(2, '0')}
                               <Text
                                 style={[
                                   styles.heroGridSubValue,
-                                  {
-                                    color: isFirst
-                                      ? 'rgba(10,11,14,0.7)'
-                                      : THEME.colors.textMuted
-                                  }
+                                  { color: 'rgba(10,11,14,0.7)' }
                                 ]}
                               >
                                 /{stats.total}
@@ -855,11 +833,7 @@ export default function ExploreScreen({ navigation }: Props) {
                             <Text
                               style={[
                                 styles.heroGridLabel,
-                                {
-                                  color: isFirst
-                                    ? 'rgba(10,11,14,0.6)'
-                                    : THEME.colors.textMuted
-                                }
+                                { color: 'rgba(10,11,14,0.6)' }
                               ]}
                             >
                               PATUNGAN
@@ -867,7 +841,7 @@ export default function ExploreScreen({ navigation }: Props) {
                             <Text
                               style={[
                                 styles.heroGridValue,
-                                { color: isFirst ? THEME.colors.textOnPrimary : THEME.colors.text }
+                                { color: THEME.colors.textOnPrimary }
                               ]}
                             >
                               {price.isFree ? 'Gratis' : `IDR ${price.numStr}k`}
@@ -879,31 +853,23 @@ export default function ExploreScreen({ navigation }: Props) {
                         <View
                           style={[
                             styles.heroBottomRow,
-                            {
-                              borderTopColor: isFirst
-                                ? 'rgba(10,11,14,0.15)'
-                                : 'rgba(255,255,255,0.08)'
-                            }
+                            { borderTopColor: 'rgba(10,11,14,0.15)' }
                           ]}
                         >
                           <AvatarFacepile
                             names={stats.avatars}
                             extra={stats.extra}
-                            dark={isFirst}
+                            dark
                           />
 
                           <View
                             style={[
                               styles.heroArrowBtn,
-                              {
-                                backgroundColor: isFirst
-                                  ? THEME.colors.background
-                                  : 'rgba(255,255,255,0.1)'
-                              }
+                              { backgroundColor: THEME.colors.background }
                             ]}
                           >
                             <ArrowRightIcon
-                              color={isFirst ? THEME.colors.primary : THEME.colors.text}
+                              color={THEME.colors.primary}
                               size={16}
                             />
                           </View>

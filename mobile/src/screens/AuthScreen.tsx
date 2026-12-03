@@ -206,7 +206,7 @@ export default function AuthScreen({ route, navigation }: Props) {
             styles.scrollContent,
             {
               paddingTop: Math.max(insets.top, 12),
-              paddingBottom: Math.max(insets.bottom, GRID * 3),
+              paddingBottom: Math.max(insets.bottom + 24, 44),
               paddingLeft: Math.max(insets.left, GUTTER),
               paddingRight: Math.max(insets.right, GUTTER)
             }

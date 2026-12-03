@@ -166,9 +166,9 @@ export default function RatingModal({
             <View style={styles.headerText}>
               <View style={styles.eyebrowRow}>
                 <View style={styles.voltDot} />
-                <Text style={styles.eyebrow}>PASCA-SESI · CREDIT SCORE</Text>
+                <Text style={styles.eyebrow}>PENILAIAN SESI</Text>
               </View>
-              <Text style={styles.title}>Beri Rating &amp; Sportivitas</Text>
+              <Text style={styles.title}>Beri Penilaian &amp; Feedback</Text>
               <Text style={styles.subtitle} numberOfLines={1}>
                 {sessionTitle || 'Sesi Mabar'}
               </Text>
@@ -204,13 +204,13 @@ export default function RatingModal({
           {loading ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>Memuat peserta…</Text>
-              <Text style={styles.emptyBody}>Sebentar ya, lagi memuat daftar teman main kamu.</Text>
+              <Text style={styles.emptyBody}>Sedang menyiapkan daftar peserta sesi ini.</Text>
             </View>
           ) : targets.length === 0 ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>Belum ada yang bisa dinilai</Text>
               <Text style={styles.emptyBody}>
-                Semua peserta sesi ini sudah kamu nilai, atau belum ada peserta lain yang bergabung.
+                Semua peserta sudah kamu nilai, atau belum ada peserta lain di sesi ini.
               </Text>
             </View>
           ) : (
@@ -384,7 +384,7 @@ export default function RatingModal({
                         style={styles.notesInput}
                         value={entry.notes}
                         onChangeText={(value) => update(target.participant_id, { notes: value })}
-                        placeholder="Catatan buat dia (opsional)"
+                        placeholder="Tulis catatan (opsional)"
                         placeholderTextColor={THEME.colors.textMuted}
                         maxLength={420}
                         multiline
@@ -404,10 +404,10 @@ export default function RatingModal({
           )}
           </View>
 
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 20) }]}>
+          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
             {!allRated && targets.length > 0 ? (
               <Text style={styles.footerHint}>
-                Lengkapi kehadiran, sportivitas &amp; level main semua peserta dulu
+                Pilih kehadiran, sportivitas, dan level main untuk semua peserta.
               </Text>
             ) : null}
             <CustomButton
@@ -415,7 +415,7 @@ export default function RatingModal({
                 loading
                   ? 'Memuat…'
                   : targets.length > 0
-                  ? `Kirim Penilaian (${ratedCount}/${targets.length})`
+                  ? `Kirim Feedback (${ratedCount}/${targets.length})`
                   : 'Tutup'
               }
               onPress={targets.length > 0 ? handleSubmit : onClose}
