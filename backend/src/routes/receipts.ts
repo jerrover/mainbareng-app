@@ -10,6 +10,11 @@ const sessionIdParamSchema = z.object({
   id: z.string().uuid({ message: 'Parameter session_id harus berupa UUID yang valid.' })
 });
 
+const patchReceiptParamsSchema = z.object({
+  id: z.string().uuid({ message: 'Parameter session_id harus berupa UUID yang valid.' }),
+  targetUserId: z.string().uuid({ message: 'Parameter targetUserId harus berupa UUID yang valid.' })
+});
+
 const verifyReceiptJsonSchema = z.object({
   image: z.string(),
   amount: z.number().positive().optional(),
@@ -407,8 +412,14 @@ receiptRouter.post('/sessions/:id/upload', authMiddleware, async (c) => {
 // PATCH /api/receipts/sessions/:id/participants/:targetUserId - Host manual verification override
 receiptRouter.patch('/sessions/:id/participants/:targetUserId', authMiddleware, async (c) => {
   const authUser = c.get('user');
-  const sessionId = c.req.param('id');
-  const targetUserId = c.req.param('targetUserId');
+  const paramParse = patchReceiptParamsSchema.safeParse({
+    id: c.req.param('id'),
+    targetUserId: c.req.param('targetUserId')
+  });
+  if (!paramParse.success) {
+    return c.json({ success: false, error: paramParse.error.issues[0]?.message }, 400);
+  }
+  const { id: sessionId, targetUserId } = paramParse.data;
 
   const rawJson = await c.req.json().catch(() => null);
   const bodyParse = hostVerifyReceiptSchema.safeParse(rawJson);

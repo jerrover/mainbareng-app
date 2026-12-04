@@ -196,6 +196,7 @@ export interface SessionReceiptRecord {
   detected_amount: number | null;
   expected_amount: number | null;
   reasons?: string[];
+  verified_by?: string | null;
   verified_at?: string | null;
   updated_at?: string;
 }

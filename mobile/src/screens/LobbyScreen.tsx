@@ -10,7 +10,8 @@ import {
   Share,
   Linking,
   Modal,
-  Image
+  Image,
+  Pressable
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle, Line } from 'react-native-svg';
@@ -50,6 +51,13 @@ interface Player {
   team: 'A' | 'B' | null;
   isHost?: boolean;
   isGuest?: boolean;
+}
+
+interface ReceiptPreviewTarget {
+  url: string | null;
+  userId: string;
+  participantName: string;
+  record: SessionReceiptRecord;
 }
 
 // Fallback default host jika sesi belum ada peserta
@@ -122,7 +130,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const [sessionReceipts, setSessionReceipts] = useState<SessionReceiptRecord[]>([]);
   const [isUploadingReceipt, setIsUploadingReceipt] = useState<boolean>(false);
   const [verifyingUserId, setVerifyingUserId] = useState<string | null>(null);
-  const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
 
   const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
 
@@ -949,9 +957,23 @@ export default function LobbyScreen({ route, navigation }: Props) {
     }
   };
 
+  const openReceiptPreview = (participantName: string, record: SessionReceiptRecord) => {
+    setPreviewReceipt({
+      url: record.signed_url ?? null,
+      userId: record.user_id,
+      participantName,
+      record
+    });
+  };
+
+  const closeReceiptPreview = () => {
+    setPreviewReceipt(null);
+  };
+
   const handleHostVerifyReceipt = async (
     targetUserId: string,
-    status: 'VERIFIED' | 'REJECTED'
+    status: 'VERIFIED' | 'REJECTED',
+    closePreviewOnSuccess = false
   ) => {
     if (!currentSession?.id || !isHostUser) return;
     setVerifyingUserId(targetUserId);
@@ -959,6 +981,16 @@ export default function LobbyScreen({ route, navigation }: Props) {
       await api.verifyParticipantReceipt(currentSession.id, targetUserId, status);
       const updated = await api.getSessionReceipts(currentSession.id);
       setSessionReceipts(updated.receipts);
+      if (closePreviewOnSuccess) {
+        closeReceiptPreview();
+      }
+      if (status === 'REJECTED') {
+        showAlert(
+          'info',
+          'Bukti Pembayaran Ditolak',
+          'Status peserta diubah menjadi Ditolak agar bisa mengunggah ulang bukti transfer yang benar.'
+        );
+      }
     } catch (err: any) {
       showAlert('error', 'Gagal Verifikasi', err.message || 'Coba beberapa saat lagi.');
     } finally {
@@ -991,6 +1023,25 @@ export default function LobbyScreen({ route, navigation }: Props) {
         await handleHostVerifyReceipt(targetUserId, 'VERIFIED');
       }
     });
+  };
+
+  const promptHostRejectReceipt = (target: ReceiptPreviewTarget) => {
+    setPreviewReceipt(null);
+    // Jeda singkat agar Modal preview selesai tertutup di Android sebelum CustomAlertModal tampil
+    setTimeout(() => {
+      showConfirm({
+        type: 'error',
+        title: 'Tolak Bukti Pembayaran?',
+        contextBadge: 'PATUNGAN SESI',
+        message: `Bukti transfer dari ${target.participantName} akan ditandai Ditolak dan peserta diminta mengunggah ulang bukti pembayaran yang sesuai.`,
+        primaryButtonText: 'Ya, Tolak',
+        secondaryButtonText: 'Tidak',
+        onConfirm: async () => {
+          closeAlert();
+          await handleHostVerifyReceipt(target.userId, 'REJECTED');
+        }
+      });
+    }, 120);
   };
 
   return (
@@ -1365,99 +1416,103 @@ export default function LobbyScreen({ route, navigation }: Props) {
                   </Text>
                 </View>
               </View>
-            ) : canReview ? (
-              hasCompletedReview ? (
-                <View style={styles.feedbackDoneBanner}>
-                  <View style={styles.joinedCheckBadge}>
-                    <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-                      <Path
-                        d="M20 6L9 17l-5-5"
-                        stroke={THEME.colors.success}
-                        strokeWidth={2.4}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </Svg>
-                  </View>
-                  <View style={styles.joinedTextCol}>
-                    <Text style={styles.joinedBannerText}>Feedback Sudah Terkirim</Text>
-                    <Text style={styles.joinedSubtext}>
-                      Penilaian untuk rekan mainmu sudah tercatat
-                    </Text>
-                  </View>
-                  <StatusBadge label="Selesai" variant="credit" size="sm" />
-                </View>
-              ) : (
-                <TouchableOpacity
-                  style={styles.ratingCtaBtn}
-                  activeOpacity={0.8}
-                  onPress={handleOpenRating}
-                >
-                  <Text style={styles.ratingCtaText}>Beri Penilaian & Feedback</Text>
-                </TouchableOpacity>
-              )
             ) : (
               <>
-                <Text style={styles.sectionGroupEyebrow}>STATUS & PATUNGAN</Text>
-
-                {/* BLOK 1: Kartu Status Partisipasi (Murni Info Positif) */}
-                <View style={styles.joinedBanner}>
-                  <View style={styles.joinedBannerHeader}>
-                    <View style={styles.joinedCheckBadge}>
-                      <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
-                        <Path
-                          d="M20 6L9 17l-5-5"
-                          stroke={THEME.colors.success}
-                          strokeWidth={2.4}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </Svg>
-                    </View>
-
-                    <View style={styles.joinedTextCol}>
-                      <Text style={styles.joinedBannerText}>
-                        Slot #{myParticipant?.slot || '1'} Terkonfirmasi
-                        {isHostUser ? ' · Host' : ''}
-                      </Text>
-                      <Text style={styles.joinedSubtext}>
-                        {isHostUser
-                          ? 'Kelola kesiapan pemain & pembagian tim'
-                          : 'Check-in 15 mnt sebelum kickoff'}
-                      </Text>
-                    </View>
-
-                    {myParticipant?.team && (
-                      <View
-                        style={[
-                          styles.joinedTeamTag,
-                          {
-                            borderColor:
-                              myParticipant.team === 'A'
-                                ? 'rgba(56, 189, 248, 0.35)'
-                                : 'rgba(244, 63, 94, 0.35)',
-                            backgroundColor:
-                              myParticipant.team === 'A'
-                                ? 'rgba(56, 189, 248, 0.10)'
-                                : 'rgba(244, 63, 94, 0.10)'
-                          }
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.joinedTeamTagText,
-                            { color: myParticipant.team === 'A' ? '#38BDF8' : '#F43F5E' }
-                          ]}
-                        >
-                          Tim {myParticipant.team}
+                {canReview ? (
+                  hasCompletedReview ? (
+                    <View style={styles.feedbackDoneBanner}>
+                      <View style={styles.joinedCheckBadge}>
+                        <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                          <Path
+                            d="M20 6L9 17l-5-5"
+                            stroke={THEME.colors.success}
+                            strokeWidth={2.4}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </Svg>
+                      </View>
+                      <View style={styles.joinedTextCol}>
+                        <Text style={styles.joinedBannerText}>Feedback Sudah Terkirim</Text>
+                        <Text style={styles.joinedSubtext}>
+                          Penilaian untuk rekan mainmu sudah tercatat
                         </Text>
                       </View>
-                    )}
-                  </View>
-                </View>
+                      <StatusBadge label="Selesai" variant="credit" size="sm" />
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.ratingCtaBtn}
+                      activeOpacity={0.8}
+                      onPress={handleOpenRating}
+                    >
+                      <Text style={styles.ratingCtaText}>Beri Penilaian & Feedback</Text>
+                    </TouchableOpacity>
+                  )
+                ) : (
+                  <>
+                    <Text style={styles.sectionGroupEyebrow}>STATUS & PATUNGAN</Text>
 
-                {/* BLOK 2: Kartu Pembayaran Patungan */}
-                {hasPaidCost && (() => {
+                    {/* BLOK 1: Kartu Status Partisipasi (Murni Info Positif) */}
+                    <View style={styles.joinedBanner}>
+                      <View style={styles.joinedBannerHeader}>
+                        <View style={styles.joinedCheckBadge}>
+                          <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">
+                            <Path
+                              d="M20 6L9 17l-5-5"
+                              stroke={THEME.colors.success}
+                              strokeWidth={2.4}
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </Svg>
+                        </View>
+
+                        <View style={styles.joinedTextCol}>
+                          <Text style={styles.joinedBannerText}>
+                            Slot #{myParticipant?.slot || '1'} Terkonfirmasi
+                            {isHostUser ? ' · Host' : ''}
+                          </Text>
+                          <Text style={styles.joinedSubtext}>
+                            {isHostUser
+                              ? 'Kelola kesiapan pemain & pembagian tim'
+                              : 'Check-in 15 mnt sebelum kickoff'}
+                          </Text>
+                        </View>
+
+                        {myParticipant?.team && (
+                          <View
+                            style={[
+                              styles.joinedTeamTag,
+                              {
+                                borderColor:
+                                  myParticipant.team === 'A'
+                                    ? 'rgba(56, 189, 248, 0.35)'
+                                    : 'rgba(244, 63, 94, 0.35)',
+                                backgroundColor:
+                                  myParticipant.team === 'A'
+                                    ? 'rgba(56, 189, 248, 0.10)'
+                                    : 'rgba(244, 63, 94, 0.10)'
+                              }
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.joinedTeamTagText,
+                                { color: myParticipant.team === 'A' ? '#38BDF8' : '#F43F5E' }
+                              ]}
+                            >
+                              Tim {myParticipant.team}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  </>
+                )}
+
+                {/* BLOK 2: Kartu Pembayaran Patungan (tetap tampil walau sesi COMPLETED) */}
+                {isEffectivelyJoined && hasPaidCost && (() => {
                   const otherParticipants = participants.filter((p) => p.userId && p.userId !== user?.id);
                   const paidOthersCount = otherParticipants.filter(
                     (p) => receiptsByUser.get(p.userId!)?.payment_status === 'VERIFIED'
@@ -1491,7 +1546,13 @@ export default function LobbyScreen({ route, navigation }: Props) {
                       <StatusBadge label={headerBadgeProps.label} variant={headerBadgeProps.variant} size="sm" />
                     </View>
 
-                    {myReceipt && (myReceipt.bank_detected || myReceipt.detected_amount) ? (
+                    {!isHostUser && myReceipt?.payment_status === 'REJECTED' && (
+                      <Text style={styles.paymentRejectedNotice}>
+                        Bukti sebelumnya ditolak Host. Unggah ulang bukti transfer yang valid.
+                      </Text>
+                    )}
+
+                    {myReceipt && (myReceipt.bank_detected || myReceipt.detected_amount || myReceipt.signed_url) ? (
                       <View style={styles.paymentOcrMetaRow}>
                         <Text style={styles.paymentOcrMetaText}>
                           {[
@@ -1501,12 +1562,12 @@ export default function LobbyScreen({ route, navigation }: Props) {
                               : null
                           ]
                             .filter(Boolean)
-                            .join(' · ')}
+                            .join(' · ') || 'Bukti transfer terunggah'}
                         </Text>
                         {myReceipt.signed_url ? (
                           <TouchableOpacity
                             activeOpacity={0.75}
-                            onPress={() => setPreviewReceiptUrl(myReceipt.signed_url || null)}
+                            onPress={() => openReceiptPreview(myParticipant?.name || 'Kamu', myReceipt)}
                           >
                             <Text style={styles.paymentPreviewLink}>Lihat Struk</Text>
                           </TouchableOpacity>
@@ -1575,14 +1636,28 @@ export default function LobbyScreen({ route, navigation }: Props) {
                               Boolean(rec?.detected_amount) &&
                               fullTargetCostPerPlayer > 0 &&
                               (rec?.detected_amount ?? 0) < fullTargetCostPerPlayer * 0.9;
+                            const verifiedSourceTag =
+                              status === 'VERIFIED'
+                                ? rec?.verified_by
+                                  ? ' · ACC Host'
+                                  : ' · Auto OCR'
+                                : '';
                             const subText = rec?.detected_amount
-                              ? `${bankShort}Rp ${rec.detected_amount.toLocaleString('id-ID')}${hasAmountMismatch ? ' · Beda nominal' : ''}`
+                              ? `${bankShort}Rp ${rec.detected_amount.toLocaleString('id-ID')}${
+                                  status === 'REJECTED'
+                                    ? ' · Ditolak'
+                                    : hasAmountMismatch
+                                    ? ' · Beda nominal'
+                                    : verifiedSourceTag
+                                }`
                               : status === 'VERIFIED'
-                              ? 'Dikonfirmasi Host'
+                              ? rec?.verified_by
+                                ? 'Dikonfirmasi Host'
+                                : 'Lunas otomatis OCR'
                               : status === 'PENDING_HOST'
                               ? 'Menunggu konfirmasi'
                               : status === 'REJECTED'
-                              ? 'Ditolak'
+                              ? 'Ditolak · Perlu upload ulang'
                               : 'Belum kirim bukti';
 
                             return (
@@ -1594,7 +1669,8 @@ export default function LobbyScreen({ route, navigation }: Props) {
                                   <Text
                                     style={[
                                       styles.hostReceiptSub,
-                                      status === 'PENDING_HOST' && { color: THEME.colors.warning }
+                                      status === 'PENDING_HOST' && { color: THEME.colors.warning },
+                                      status === 'REJECTED' && { color: THEME.colors.danger }
                                     ]}
                                   >
                                     {subText}
@@ -1604,7 +1680,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                                 <View style={styles.hostReceiptActions}>
                                   {rec?.signed_url ? (
                                     <TouchableOpacity
-                                      onPress={() => setPreviewReceiptUrl(rec.signed_url || null)}
+                                      onPress={() => openReceiptPreview(p.name, rec)}
                                       style={styles.hostReceiptLinkChip}
                                       activeOpacity={0.75}
                                     >
@@ -1632,7 +1708,13 @@ export default function LobbyScreen({ route, navigation }: Props) {
                                       </Text>
                                     </TouchableOpacity>
                                   ) : (
-                                    <StatusBadge label="Lunas" variant="credit" size="sm" />
+                                    <TouchableOpacity
+                                      activeOpacity={0.75}
+                                      disabled={!rec}
+                                      onPress={() => rec && openReceiptPreview(p.name, rec)}
+                                    >
+                                      <StatusBadge label="Lunas" variant="credit" size="sm" />
+                                    </TouchableOpacity>
                                   )}
                                 </View>
                               </View>
@@ -1644,7 +1726,8 @@ export default function LobbyScreen({ route, navigation }: Props) {
                   );
                 })()}
 
-                {/* BLOK 3: Tombol Destruktif Terpisah di Paling Bawah */}
+                {/* BLOK 3: Tombol Destruktif Terpisah di Paling Bawah (sembunyikan jika sesi COMPLETED) */}
+                {currentSession?.status !== 'COMPLETED' && (
                 <View style={styles.leaveActionBox}>
                   {!isHostUser ? (
                     <TouchableOpacity
@@ -1708,36 +1791,151 @@ export default function LobbyScreen({ route, navigation }: Props) {
                     </TouchableOpacity>
                   )}
                 </View>
+                )}
               </>
             )}
           </View>
         )}
       </ScrollView>
 
-      {/* Receipt Image Preview Modal */}
+      {/* Receipt Image Preview & Host Decision Modal */}
       <Modal
-        visible={!!previewReceiptUrl}
+        visible={!!previewReceipt}
         transparent
         animationType="fade"
-        onRequestClose={() => setPreviewReceiptUrl(null)}
+        onRequestClose={closeReceiptPreview}
       >
-        <View style={[styles.receiptModalBackdrop, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
-          <View style={styles.receiptModalBox}>
+        <Pressable
+          style={[styles.receiptModalBackdrop, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}
+          onPress={closeReceiptPreview}
+        >
+          <Pressable style={styles.receiptModalBox} onPress={(e) => e.stopPropagation()}>
             <View style={styles.receiptModalHeader}>
-              <Text style={styles.receiptModalTitle}>Bukti Transfer</Text>
-              <TouchableOpacity onPress={() => setPreviewReceiptUrl(null)}>
-                <Text style={styles.receiptModalClose}>Tutup</Text>
+              <View style={styles.receiptModalTitleCol}>
+                <Text style={styles.receiptModalTitle}>Bukti Transfer</Text>
+                {previewReceipt?.participantName ? (
+                  <Text style={styles.receiptModalSubtitle} numberOfLines={1}>
+                    {previewReceipt.participantName}
+                  </Text>
+                ) : null}
+              </View>
+              <TouchableOpacity
+                style={styles.receiptModalCloseIconBtn}
+                onPress={closeReceiptPreview}
+                accessibilityRole="button"
+                accessibilityLabel="Tutup bukti transfer"
+                hitSlop={8}
+              >
+                <Text style={styles.receiptModalCloseIcon}>✕</Text>
               </TouchableOpacity>
             </View>
-            {previewReceiptUrl ? (
-              <Image
-                source={{ uri: previewReceiptUrl }}
-                style={styles.receiptPreviewImage}
-                resizeMode="contain"
-              />
+
+            {previewReceipt ? (
+              <>
+                <View style={styles.receiptModalMetaRow}>
+                  <Text style={styles.receiptModalMetaText} numberOfLines={2}>
+                    {[
+                      previewReceipt.record.bank_detected || 'Bank tidak terbaca',
+                      previewReceipt.record.detected_amount
+                        ? `Rp ${previewReceipt.record.detected_amount.toLocaleString('id-ID')}`
+                        : 'Nominal tidak terbaca',
+                      fullTargetCostPerPlayer > 0
+                        ? `Target Rp ${fullTargetCostPerPlayer.toLocaleString('id-ID')}`
+                        : null
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                  <StatusBadge
+                    label={
+                      previewReceipt.record.payment_status === 'VERIFIED'
+                        ? previewReceipt.record.verified_by
+                          ? 'ACC Host'
+                          : 'Auto OCR'
+                        : previewReceipt.record.payment_status === 'REJECTED'
+                        ? 'Ditolak'
+                        : 'Menunggu'
+                    }
+                    variant={
+                      previewReceipt.record.payment_status === 'VERIFIED'
+                        ? 'credit'
+                        : previewReceipt.record.payment_status === 'REJECTED'
+                        ? 'slotWarning'
+                        : 'urgent'
+                    }
+                    size="sm"
+                  />
+                </View>
+
+                {previewReceipt.url ? (
+                  <Image
+                    source={{ uri: previewReceipt.url }}
+                    style={styles.receiptPreviewImage}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <View style={styles.receiptPreviewEmpty}>
+                    <Text style={styles.receiptPreviewEmptyText}>
+                      Tidak ada lampiran foto struk pada data ini.
+                    </Text>
+                  </View>
+                )}
+
+                {isHostUser && previewReceipt.userId !== user?.id && (
+                  <View style={styles.receiptModalActions}>
+                    {previewReceipt.record.payment_status !== 'REJECTED' && (
+                      <TouchableOpacity
+                        style={[
+                          styles.receiptModalRejectBtn,
+                          verifyingUserId === previewReceipt.userId && styles.btnDisabled
+                        ]}
+                        activeOpacity={0.8}
+                        disabled={verifyingUserId === previewReceipt.userId}
+                        onPress={() => promptHostRejectReceipt(previewReceipt)}
+                      >
+                        {verifyingUserId === previewReceipt.userId ? (
+                          <ActivityIndicator size="small" color={THEME.colors.danger} />
+                        ) : (
+                          <Text style={styles.receiptModalRejectText}>
+                            Tolak Bukti Pembayaran
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    )}
+
+                    {previewReceipt.record.payment_status !== 'VERIFIED' && (
+                      <TouchableOpacity
+                        style={[
+                          styles.receiptModalApproveBtn,
+                          verifyingUserId === previewReceipt.userId && styles.btnDisabled
+                        ]}
+                        activeOpacity={0.8}
+                        disabled={verifyingUserId === previewReceipt.userId}
+                        onPress={() =>
+                          handleHostVerifyReceipt(previewReceipt.userId, 'VERIFIED', true)
+                        }
+                      >
+                        {verifyingUserId === previewReceipt.userId ? (
+                          <ActivityIndicator size="small" color={THEME.colors.success} />
+                        ) : (
+                          <Text style={styles.receiptModalApproveText}>Tandai Lunas</Text>
+                        )}
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+
+                <TouchableOpacity
+                  style={styles.receiptModalDoneBtn}
+                  activeOpacity={0.8}
+                  onPress={closeReceiptPreview}
+                >
+                  <Text style={styles.receiptModalDoneText}>Tutup</Text>
+                </TouchableOpacity>
+              </>
             ) : null}
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Wave 4: Rating & Sportivitas Modal */}
@@ -2448,10 +2646,138 @@ const styles = StyleSheet.create({
     color: THEME.colors.primary,
     includeFontPadding: false
   },
+  receiptModalCloseIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  receiptModalCloseIcon: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
   receiptPreviewImage: {
     width: '100%',
-    height: 420,
+    height: 310,
     borderRadius: 12,
     backgroundColor: THEME.colors.background
+  },
+  paymentRejectedNotice: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: THEME.colors.danger,
+    includeFontPadding: false
+  },
+  receiptModalTitleCol: {
+    flex: 1,
+    gap: 2,
+    paddingRight: 10
+  },
+  receiptModalSubtitle: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  receiptModalMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.border
+  },
+  receiptModalMetaText: {
+    flex: 1,
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  receiptPreviewEmpty: {
+    height: 140,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.background,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16
+  },
+  receiptPreviewEmptyText: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+    textAlign: 'center',
+    includeFontPadding: false
+  },
+  receiptModalActions: {
+    flexDirection: 'row',
+    gap: 10
+  },
+  receiptModalRejectBtn: {
+    flex: 1.45,
+    minHeight: 42,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.dangerFill,
+    borderWidth: 1,
+    borderColor: THEME.colors.dangerBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8
+  },
+  receiptModalRejectText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 12,
+    color: THEME.colors.danger,
+    textAlign: 'center',
+    includeFontPadding: false
+  },
+  receiptModalApproveBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.successSoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.successBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8
+  },
+  receiptModalApproveText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 12,
+    color: THEME.colors.success,
+    textAlign: 'center',
+    includeFontPadding: false
+  },
+  receiptModalDoneBtn: {
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  receiptModalDoneText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13,
+    color: THEME.colors.text,
+    includeFontPadding: false
   }
 });
