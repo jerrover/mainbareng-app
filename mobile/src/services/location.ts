@@ -1,3 +1,4 @@
+import { Linking, Platform } from 'react-native';
 import * as Location from 'expo-location';
 
 export interface UserCoordinates {
@@ -9,7 +10,22 @@ export interface UserCoordinates {
 export type LocationResult =
   | { status: 'granted'; coords: UserCoordinates }
   | { status: 'denied'; canAskAgain: boolean; message: string }
-  | { status: 'error'; message: string };
+  | { status: 'error'; servicesDisabled?: boolean; message: string };
+
+/**
+ * Open the device location settings screen (Android GPS settings) or app settings fallback.
+ */
+export async function openDeviceLocationSettings(): Promise<void> {
+  if (Platform.OS === 'android') {
+    try {
+      await Linking.sendIntent('android.settings.LOCATION_SOURCE_SETTINGS');
+      return;
+    } catch {
+      // Fallback to general app settings
+    }
+  }
+  await Linking.openSettings();
+}
 
 /**
  * Request foreground location permission contextually and fetch the user's position.
@@ -27,11 +43,22 @@ export async function requestUserLocation(): Promise<LocationResult> {
       };
     }
 
-    const servicesEnabled = await Location.hasServicesEnabledAsync();
+    let servicesEnabled = await Location.hasServicesEnabledAsync();
+    if (!servicesEnabled && Platform.OS === 'android') {
+      try {
+        // Memicu dialog sistem Android ("Aktifkan lokasi perangkat?") agar GPS langsung aktif saat user tap OK
+        await Location.enableNetworkProviderAsync();
+      } catch {
+        // User menolak dialog sistem atau Play Services tidak tersedia
+      }
+      servicesEnabled = await Location.hasServicesEnabledAsync();
+    }
+
     if (!servicesEnabled) {
       return {
         status: 'error',
-        message: 'Layanan lokasi (GPS) perangkat belum aktif. Aktifkan GPS lalu coba lagi.'
+        servicesDisabled: true,
+        message: 'Layanan lokasi (GPS) perangkat masih mati. Aktifkan GPS di pengaturan lokasi lalu coba lagi.'
       };
     }
 

@@ -17,7 +17,7 @@ import { MainTabScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { BentoCard, CustomButton, InputForm, QuotaPips, StatusBadge } from '../components';
 import { api, ApiVenue } from '../services/api';
-import { requestUserLocation, reverseGeocodeLabel } from '../services/location';
+import { openDeviceLocationSettings, requestUserLocation, reverseGeocodeLabel } from '../services/location';
 import { useAuthStore } from '../store/authStore';
 
 type Props = MainTabScreenProps<'Create'>;
@@ -295,6 +295,17 @@ function SportVectorIcon({ sport, color, size = 18 }: { sport: SportType; color:
   );
 }
 
+function pickDefaultVenue(list: ApiVenue[], targetSport: string): ApiVenue | undefined {
+  const matchesSport = (v: ApiVenue) =>
+    v.supported_activities?.some((a) => a.toLowerCase().includes(targetSport.toLowerCase()));
+  return (
+    list.find((v) => matchesSport(v) && v.rate_hourly_min > 0) ||
+    list.find((v) => matchesSport(v)) ||
+    list.find((v) => v.rate_hourly_min > 0) ||
+    list[0]
+  );
+}
+
 export default function CreateSessionScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
@@ -338,6 +349,8 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     type: AlertType;
     title: string;
     message: string;
+    primaryButtonText?: string;
+    secondaryButtonText?: string;
     onConfirm?: () => void;
   }>({
     visible: false,
@@ -389,8 +402,13 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
           setTotalCost((preRate * durationHours).toString());
         }
       } else if (list.length > 0) {
-        setSelectedVenueId((prev) => prev || list[0].id);
-        setTotalCost((prev) => prev || (list[0].rate_hourly_min * durationHours).toString());
+        const defaultVenue = pickDefaultVenue(list, sport);
+        if (defaultVenue) {
+          setSelectedVenueId((prev) => prev || defaultVenue.id);
+          if (defaultVenue.rate_hourly_min > 0) {
+            setTotalCost((prev) => prev || (defaultVenue.rate_hourly_min * durationHours).toString());
+          }
+        }
       }
     } catch (err) {
       console.warn('[CreateSessionScreen] Gagal memuat venue:', err);
@@ -453,9 +471,14 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     setDurationHours(2);
     setMinCreditScore(70);
     if (venuesList.length > 0) {
-      setSelectedVenueId(venuesList[0].id);
-      setIsCustomVenue(false);
-      setTotalCost((venuesList[0].rate_hourly_min * 2).toString());
+      const defaultVenue = pickDefaultVenue(venuesList, 'Futsal');
+      if (defaultVenue) {
+        setSelectedVenueId(defaultVenue.id);
+        setIsCustomVenue(false);
+        if (defaultVenue.rate_hourly_min > 0) {
+          setTotalCost((defaultVenue.rate_hourly_min * 2).toString());
+        }
+      }
     }
   };
 
@@ -485,9 +508,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       }
       setTotalCost('0');
     } else {
-      const matchingVenue = venuesList.find((v) =>
-        v.supported_activities?.some((a) => a.toLowerCase().includes(newSport.toLowerCase()))
-      );
+      const matchingVenue = pickDefaultVenue(venuesList, newSport);
       if (matchingVenue) {
         setIsCustomVenue(false);
         setSelectedVenueId(matchingVenue.id);
@@ -508,6 +529,21 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     const result = await requestUserLocation();
     if (result.status !== 'granted') {
       setIsDetectingLocation(false);
+      if (result.status === 'error' && result.servicesDisabled) {
+        setAlertConfig({
+          visible: true,
+          type: 'warning',
+          title: 'GPS Perangkat Mati',
+          message: result.message,
+          primaryButtonText: 'Buka Pengaturan GPS',
+          secondaryButtonText: 'Tutup',
+          onConfirm: () => {
+            closeAlert();
+            void openDeviceLocationSettings();
+          }
+        });
+        return;
+      }
       setAlertConfig({
         visible: true,
         type: result.status === 'denied' ? 'warning' : 'info',
@@ -1076,12 +1112,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                   onPress={() => {
                     setIsCustomVenue(false);
                     if (!selectedVenueId && venuesList.length > 0) {
-                      const matching = venuesList.find((v) =>
-                        v.supported_activities?.some((a) => a.toLowerCase().includes(sport.toLowerCase()))
-                      ) || venuesList[0];
-                      setSelectedVenueId(matching.id);
-                      if ((!totalCost.trim() || totalCost === '0') && matching.rate_hourly_min > 0) {
-                        setTotalCost((matching.rate_hourly_min * durationHours).toString());
+                      const matching = pickDefaultVenue(venuesList, sport);
+                      if (matching) {
+                        setSelectedVenueId(matching.id);
+                        if ((!totalCost.trim() || totalCost === '0') && matching.rate_hourly_min > 0) {
+                          setTotalCost((matching.rate_hourly_min * durationHours).toString());
+                        }
                       }
                     }
                   }}
@@ -1186,8 +1222,20 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     </View>
                   </View>
                   <View style={styles.selectedVenueBottom}>
-                    <Text style={[styles.selectedVenueRate, { color: THEME.colors.primary }]}>
-                      IDR {selectedVenue.rate_hourly_min.toLocaleString('id-ID')}/jam
+                    <Text
+                      style={[
+                        styles.selectedVenueRate,
+                        {
+                          color:
+                            selectedVenue.rate_hourly_min > 0
+                              ? THEME.colors.primary
+                              : THEME.colors.textMuted
+                        }
+                      ]}
+                    >
+                      {selectedVenue.rate_hourly_min > 0
+                        ? `IDR ${selectedVenue.rate_hourly_min.toLocaleString('id-ID')}/jam`
+                        : 'Tarif belum terdata'}
                     </Text>
                     <View style={styles.changeVenuePill}>
                       <Text style={styles.changeVenueText}>Ganti Venue</Text>
@@ -1723,8 +1771,20 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         <Text style={styles.sheetVenueAddress} numberOfLines={1}>
                           {v.address}
                         </Text>
-                        <Text style={[styles.sheetVenueRate, { color: THEME.colors.primary }]}>
-                          IDR {v.rate_hourly_min.toLocaleString('id-ID')}/jam
+                        <Text
+                          style={[
+                            styles.sheetVenueRate,
+                            {
+                              color:
+                                v.rate_hourly_min > 0
+                                  ? THEME.colors.primary
+                                  : THEME.colors.textMuted
+                            }
+                          ]}
+                        >
+                          {v.rate_hourly_min > 0
+                            ? `IDR ${v.rate_hourly_min.toLocaleString('id-ID')}/jam`
+                            : 'Tarif belum terdata'}
                         </Text>
                       </View>
                       {isSelected && (
@@ -1747,10 +1807,13 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         type={alertConfig.type}
         title={alertConfig.title}
         message={alertConfig.message}
+        primaryButtonText={alertConfig.primaryButtonText}
+        secondaryButtonText={alertConfig.secondaryButtonText}
         onPrimaryPress={() => {
           if (alertConfig.onConfirm) alertConfig.onConfirm();
           else closeAlert();
         }}
+        onSecondaryPress={closeAlert}
         onClose={closeAlert}
       />
     </SafeAreaView>
