@@ -193,6 +193,50 @@ describe('FR-12 Receipt Gatekeeper OCR & Session Upload Flow', () => {
     expect(res.status).toBe(403);
   });
 
+  it('allows host to reject a previously auto-verified receipt with REJECTED status', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: HOST_ID, email: 'host@test.com' } },
+      error: null
+    });
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'sessions') {
+        return createQueryBuilder({
+          data: { id: SESSION_ID, host_id: HOST_ID },
+          error: null
+        });
+      }
+      if (table === 'session_payment_receipts') {
+        return createQueryBuilder({
+          data: {
+            id: 'rec-1',
+            session_id: SESSION_ID,
+            user_id: PLAYER_ID,
+            payment_status: 'REJECTED',
+            verified_by: HOST_ID
+          },
+          error: null
+        });
+      }
+      return createQueryBuilder({ data: null, error: null });
+    });
+
+    const res = await app.request(`/api/receipts/sessions/${SESSION_ID}/participants/${PLAYER_ID}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer host-token'
+      },
+      body: JSON.stringify({ payment_status: 'REJECTED' })
+    });
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.data.payment_status).toBe('REJECTED');
+    expect(body.data.verified_by).toBe(HOST_ID);
+  });
+
   it('auto-converts real PNG receipt buffers to compressed WebP before storage upload', async () => {
     const pngBuffer = await sharp({
       create: {
