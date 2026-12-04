@@ -27,6 +27,7 @@ import { supabase } from '../services/supabase';
 import {
   calculateDistanceKm,
   formatDistance,
+  openDeviceLocationSettings,
   requestUserLocation,
   UserCoordinates
 } from '../services/location';
@@ -337,6 +338,18 @@ export default function VenuesScreen({ navigation }: Props) {
         onPrimaryPress: () => {
           closeAlert();
           Linking.openSettings();
+        },
+        secondaryButtonText: 'Tutup'
+      });
+      return;
+    }
+
+    if (result.servicesDisabled) {
+      showAlert('warning', 'GPS Perangkat Mati', result.message, {
+        primaryButtonText: 'Buka Pengaturan GPS',
+        onPrimaryPress: () => {
+          closeAlert();
+          void openDeviceLocationSettings();
         },
         secondaryButtonText: 'Tutup'
       });

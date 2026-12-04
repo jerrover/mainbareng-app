@@ -74,6 +74,7 @@ function normalizeOverpassElements(elements: OverpassElement[]): NearbyVenueItem
       tags?.['addr:full'] ||
       'Lokasi dari OpenStreetMap';
 
+    const mapsQuery = [name, street, area, tags?.['addr:city']].filter(Boolean).join(', ');
     items.push({
       id: `osm-${el.type}-${el.id}`,
       name,
@@ -84,7 +85,7 @@ function normalizeOverpassElements(elements: OverpassElement[]): NearbyVenueItem
       rate_hourly_min: 0,
       rate_hourly_max: 0,
       contact_whatsapp: '',
-      maps_url: `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,
+      maps_url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`,
       latitude: lat,
       longitude: lng,
       source: 'osm',
@@ -168,7 +169,11 @@ venueRouter.get('/', async (c) => {
       }, 500);
     }
 
-    let query = supabase.from('venues').select('*').order('name');
+    let query = supabase
+      .from('venues')
+      .select('*')
+      .order('rate_hourly_min', { ascending: false })
+      .order('name');
     if (category) query = query.eq('category', category);
 
     const { data, error } = await query;
