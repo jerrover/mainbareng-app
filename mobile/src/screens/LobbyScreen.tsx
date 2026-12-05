@@ -20,6 +20,7 @@ import { RootStackScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import RatingModal from '../components/RatingModal';
 import PlayerCard from '../components/PlayerCard';
+import PlayerProfileSheet from '../components/PlayerProfileSheet';
 import LobbyHeroHeader from '../components/LobbyHeroHeader';
 import StatusBadge from '../components/StatusBadge';
 import { api, ApiSession, ReceiptUploadError, SessionReceiptRecord } from '../services/api';
@@ -135,6 +136,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
 
   const [activeTeamTab, setActiveTeamTab] = useState<'all' | 'A' | 'B'>('all');
+  const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
 
   // Custom Bento Alert & Action Sheet State
   const [alertConfig, setAlertConfig] = useState<{
@@ -758,8 +760,24 @@ export default function LobbyScreen({ route, navigation }: Props) {
   // 4. Action: Bagikan Tautan Undangan
   const handleShareInvite = async () => {
     const sessionName = currentSession?.title || routeSessionTitle || 'Sesi Mabar';
-    const roomCode = currentSession?.id ? currentSession.id.slice(0, 8).toUpperCase() : 'MABAR-01';
-    const shareMessage = `Ayo gabung mabar ${sessionName}!\nKode Room: #${roomCode}\nLokasi: ${venueTitle}\nKickoff: ${kickoffInfo.kickoffStr}\nBuka aplikasi Mabar sekarang!`;
+    const sportText = currentSession?.activity_type
+      ? ` (${currentSession.activity_type.toUpperCase()})`
+      : '';
+    const costText =
+      fullTargetCostPerPlayer > 0
+        ? `Patungan: Rp ${fullTargetCostPerPlayer.toLocaleString('id-ID')} / orang`
+        : 'Patungan: Gratis';
+    const slotText =
+      emptySlotNumbers.length > 0
+        ? `Sisa ${emptySlotNumbers.length} slot lagi!`
+        : 'Cek ketersediaan slot terbaru di lobby.';
+    const shareMessage = [
+      `Ayo gabung mabar ${sessionName}${sportText}!`,
+      `Lokasi: ${venueTitle}`,
+      `Waktu: ${kickoffInfo.kickoffStr}`,
+      `${costText} · ${slotText}`,
+      'Buka aplikasi Mabar dan cari sesinya di Explore.'
+    ].join('\n');
 
     try {
       await Share.share({
@@ -1177,15 +1195,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                       team={player.team}
                       isHost={player.isHost}
                       isCurrentUser={player.userId === user?.id}
-                      onPress={() =>
-                        showAlert(
-                          'info',
-                          `${player.name} (${player.team ? `Tim ${player.team}` : 'Belum Dibagi'})`,
-                          `Role: ${player.role}\nOVR: ${player.ovr} · Credit Score: ${player.karma}/100\nStatus: ${
-                            player.isHost ? 'Host / Penyelenggara Match' : 'Pemain Terverifikasi'
-                          }`
-                        )
-                      }
+                      onPress={() => setSelectedPlayer(player)}
                     />
                   </View>
                 ))}
@@ -1947,6 +1957,29 @@ export default function LobbyScreen({ route, navigation }: Props) {
         submitting={isSubmittingReviews}
         onClose={() => setIsRatingVisible(false)}
         onSubmit={handleSubmitReviews}
+      />
+
+      {/* Player Spotlight Profile Sheet */}
+      <PlayerProfileSheet
+        visible={!!selectedPlayer}
+        player={
+          selectedPlayer
+            ? {
+                userId: selectedPlayer.userId,
+                name: selectedPlayer.name,
+                avatarUrl: selectedPlayer.avatarUrl,
+                role: selectedPlayer.role,
+                ovr: selectedPlayer.ovr,
+                creditScore: selectedPlayer.karma,
+                team: selectedPlayer.team,
+                isHost: selectedPlayer.isHost
+              }
+            : null
+        }
+        sessionId={currentSession?.id}
+        isSelf={Boolean(selectedPlayer?.userId && selectedPlayer.userId === user?.id)}
+        onClose={() => setSelectedPlayer(null)}
+        onReported={(msg) => showAlert('success', 'Laporan Terkirim', msg)}
       />
 
       {/* Modern Bento Action Sheet & Confirmation Modal */}

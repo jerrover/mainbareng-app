@@ -1,7 +1,51 @@
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { supabase } from '../db/supabase';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { calculateOvrProfile } from '../services/ovrCalculator';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const reportPlayerSchema = z.object({
+  session_id: z.string().uuid({ message: 'Format session_id tidak valid.' }).optional(),
+  reason_category: z.enum(['harassment', 'no_show', 'cheating', 'hate_speech', 'other']),
+  description: z.string().trim().max(300, { message: 'Deskripsi maksimal 300 karakter.' }).optional()
+});
+
+async function fetchPlayerOvrAndDetails(targetId: string) {
+  const { data: profile, error: profileErr } = await supabase
+    .from('profiles')
+    .select('id, full_name, avatar_url, credit_score, total_sessions_completed, show_up_rate')
+    .eq('id', targetId)
+    .maybeSingle();
+
+  if (profileErr) throw profileErr;
+  if (!profile) return null;
+
+  const [reviewsRes, activitiesRes] = await Promise.all([
+    supabase
+      .from('peer_reviews')
+      .select('attendance, sportsmanship, level_fit, notes')
+      .eq('target_user_id', targetId),
+    supabase
+      .from('user_activity_profiles')
+      .select('activity_type, in_game_name, game_id_tag, preferred_role, skill_rating_level, skill_rating_points')
+      .eq('user_id', targetId)
+      .order('activity_type', { ascending: true })
+  ]);
+
+  if (reviewsRes.error) throw reviewsRes.error;
+  if (activitiesRes.error) throw activitiesRes.error;
+
+  const activities = activitiesRes.data || [];
+  const ovrProfile = calculateOvrProfile(profile, reviewsRes.data || [], activities);
+
+  return {
+    profile,
+    activities,
+    ovrProfile
+  };
+}
 
 export const profileRouter = new Hono<{ Variables: AuthVariables }>();
 
@@ -401,50 +445,122 @@ profileRouter.get('/me/ovr', async (c) => {
 // GET /api/profile/:id/ovr - Get another player's OVR and 5-axis radar profile
 profileRouter.get('/:id/ovr', async (c) => {
   const targetId = c.req.param('id');
-  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  if (!uuidRegex.test(targetId)) {
+  if (!UUID_REGEX.test(targetId)) {
     return c.json({ success: false, message: 'Format ID profil tidak valid' }, 400);
   }
 
   try {
-    const { data: profile, error: profileErr } = await supabase
-      .from('profiles')
-      .select('credit_score, total_sessions_completed, show_up_rate')
-      .eq('id', targetId)
-      .maybeSingle();
-
-    if (profileErr) throw profileErr;
-    if (!profile) {
+    const result = await fetchPlayerOvrAndDetails(targetId);
+    if (!result) {
       return c.json({ success: false, message: 'Profil pengguna tidak ditemukan' }, 404);
     }
 
-    const [reviewsRes, activitiesRes] = await Promise.all([
-      supabase
-        .from('peer_reviews')
-        .select('attendance, sportsmanship, level_fit, notes')
-        .eq('target_user_id', targetId),
-      supabase
-        .from('user_activity_profiles')
-        .select('activity_type, skill_rating_level, skill_rating_points')
-        .eq('user_id', targetId)
-    ]);
-
-    if (reviewsRes.error) throw reviewsRes.error;
-    if (activitiesRes.error) throw activitiesRes.error;
-
-    const ovrResult = calculateOvrProfile(
-      profile,
-      reviewsRes.data || [],
-      activitiesRes.data || []
-    );
-
-    return c.json({ success: true, ovr_profile: ovrResult });
+    return c.json({ success: true, ovr_profile: result.ovrProfile });
   } catch (err: any) {
     return c.json(
       {
         success: false,
         message: 'Gagal mengambil profil OVR pemain',
+        error: err.message
+      },
+      500
+    );
+  }
+});
+
+// GET /api/profile/:id/public - Get public player spotlight (identity, stats, sport roles, OVR radar)
+profileRouter.get('/:id/public', async (c) => {
+  const targetId = c.req.param('id');
+
+  if (!UUID_REGEX.test(targetId)) {
+    return c.json({ success: false, message: 'Format ID profil tidak valid' }, 400);
+  }
+
+  try {
+    const result = await fetchPlayerOvrAndDetails(targetId);
+    if (!result) {
+      return c.json({ success: false, message: 'Profil pengguna tidak ditemukan' }, 404);
+    }
+
+    return c.json({
+      success: true,
+      player: {
+        id: result.profile.id,
+        full_name: result.profile.full_name,
+        avatar_url: result.profile.avatar_url,
+        credit_score: result.profile.credit_score,
+        total_sessions_completed: result.profile.total_sessions_completed,
+        show_up_rate: result.profile.show_up_rate,
+        activities: result.activities,
+        ovr_profile: result.ovrProfile
+      }
+    });
+  } catch (err: any) {
+    return c.json(
+      {
+        success: false,
+        message: 'Gagal mengambil profil pemain',
+        error: err.message
+      },
+      500
+    );
+  }
+});
+
+// POST /api/profile/:id/report - Submit a moderation report against another player (FR-14)
+profileRouter.post('/:id/report', async (c) => {
+  const reporter = c.get('user');
+  const targetId = c.req.param('id');
+
+  if (!UUID_REGEX.test(targetId)) {
+    return c.json({ success: false, message: 'Format ID pemain tidak valid' }, 400);
+  }
+  if (targetId === reporter.id) {
+    return c.json({ success: false, message: 'Kamu tidak bisa melaporkan dirimu sendiri.' }, 400);
+  }
+
+  let body: any;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ success: false, message: 'Format JSON tidak valid.' }, 400);
+  }
+
+  const parsed = reportPlayerSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json(
+      {
+        success: false,
+        message: parsed.error.issues[0]?.message || 'Data laporan tidak valid.'
+      },
+      400
+    );
+  }
+
+  try {
+    const { error } = await supabase.from('user_reports').insert({
+      reporter_id: reporter.id,
+      reported_user_id: targetId,
+      session_id: parsed.data.session_id || null,
+      reason_category: parsed.data.reason_category,
+      description: parsed.data.description || null
+    });
+
+    if (error) throw error;
+
+    return c.json(
+      {
+        success: true,
+        message: 'Laporan berhasil dikirim dan akan ditinjau tim moderasi.'
+      },
+      201
+    );
+  } catch (err: any) {
+    return c.json(
+      {
+        success: false,
+        message: 'Gagal mengirim laporan pemain.',
         error: err.message
       },
       500

@@ -5,7 +5,7 @@ import { THEME } from '../theme';
 
 export interface LobbyHeroHeaderProps {
   title: string;
-  roomCode: string;
+  roomCode?: string;
   status?: string;
   activityType?: string;
   kickoffStr: string;
@@ -96,7 +96,6 @@ function getStatusDisplay(status: string = 'OPEN') {
 
 export default function LobbyHeroHeader({
   title,
-  roomCode,
   status = 'OPEN',
   activityType,
   kickoffStr,
@@ -141,7 +140,7 @@ export default function LobbyHeroHeader({
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.topCenter} activeOpacity={0.7} onPress={onShare}>
-          <Text style={styles.roomCodeText}>#{roomCode}</Text>
+          <Text style={styles.roomCodeText}>{sportLabel}</Text>
           <View style={styles.statusDotSep} />
           <View style={[styles.statusDot, { backgroundColor: statusInfo.color }]} />
           <Text style={[styles.statusLabelText, { color: statusInfo.color }]}>
