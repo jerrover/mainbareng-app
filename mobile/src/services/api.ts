@@ -35,6 +35,28 @@ export interface ApiOvrProfile {
   radar: ApiOvrRadarItem[];
 }
 
+export interface ApiPublicPlayerActivity {
+  activity_type: string;
+  in_game_name?: string | null;
+  game_id_tag?: string | null;
+  preferred_role?: string | null;
+  skill_rating_level: 'Beginner' | 'Intermediate' | 'Advanced' | string;
+  skill_rating_points: number;
+}
+
+export interface ApiPublicPlayerProfile {
+  id: string;
+  full_name: string;
+  avatar_url?: string | null;
+  credit_score: number;
+  total_sessions_completed: number;
+  show_up_rate: number;
+  activities: ApiPublicPlayerActivity[];
+  ovr_profile: ApiOvrProfile;
+}
+
+export type ReportReasonCategory = 'harassment' | 'no_show' | 'cheating' | 'hate_speech' | 'other';
+
 export interface ApiCreditTransaction {
   id: string;
   user_id: string;
@@ -614,6 +636,45 @@ export const api = {
     } catch {
       return null;
     }
+  },
+
+  async getPlayerPublicProfile(userId: string): Promise<ApiPublicPlayerProfile> {
+    const authHeaders = await getAuthHeader();
+    const res = await fetch(`${BASE_URL}/api/profile/${userId}/public`, {
+      headers: authHeaders
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !json.player) {
+      throw new Error(json?.message || 'Gagal memuat profil pemain.');
+    }
+    return json.player;
+  },
+
+  async reportPlayer(
+    targetUserId: string,
+    payload: {
+      session_id?: string;
+      reason_category: ReportReasonCategory;
+      description?: string;
+    }
+  ): Promise<{ message: string }> {
+    const authHeaders = await getAuthHeader();
+    if (!authHeaders.Authorization) {
+      throw new Error('Silakan masuk akun terlebih dahulu untuk mengirim laporan.');
+    }
+    const res = await fetch(`${BASE_URL}/api/profile/${targetUserId}/report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders
+      },
+      body: JSON.stringify(payload)
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json?.message || 'Gagal mengirim laporan pemain.');
+    }
+    return { message: json.message || 'Laporan berhasil dikirim.' };
   },
 
   async getCreditHistory(): Promise<ApiCreditTransaction[]> {
