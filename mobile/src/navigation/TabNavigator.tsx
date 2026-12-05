@@ -9,6 +9,7 @@ import { THEME } from '../theme';
 import { MainTabParamList } from './types';
 import { useAuthStore } from '../store/authStore';
 import { useReviewBadgeStore } from '../store/reviewBadgeStore';
+import { useChatUnreadStore } from '../store/chatUnreadStore';
 
 import ExploreScreen from '../screens/ExploreScreen';
 import CreateSessionScreen from '../screens/CreateSessionScreen';
@@ -43,10 +44,13 @@ export default function TabNavigator() {
   const { user } = useAuthStore();
   const pendingReviewCount = useReviewBadgeStore((s) => s.pendingCount);
   const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
+  const totalUnreadChat = useChatUnreadStore((s) => s.totalUnread);
+  const refreshChatUnread = useChatUnreadStore((s) => s.refreshChatUnread);
 
   useEffect(() => {
     refreshPendingReviews(user?.id);
-  }, [user?.id, refreshPendingReviews]);
+    refreshChatUnread(user?.id);
+  }, [user?.id, refreshPendingReviews, refreshChatUnread]);
 
   // Safe area bottom inset untuk navbar Android (3 tombol / gesture pill)
   const safeBottom = Math.max(insets.bottom, 16);
@@ -90,6 +94,7 @@ export default function TabNavigator() {
           tabBarIcon: ({ color }) => (
             <View style={styles.iconWithBadgeWrap}>
               <Text style={[styles.tabIcon, { color }]}>🎫</Text>
+              {totalUnreadChat > 0 && <View style={styles.chatUnreadDot} />}
               {pendingReviewCount > 0 && (
                 <View style={styles.reviewBadge}>
                   <Text style={styles.reviewBadgeText}>
@@ -193,6 +198,17 @@ const styles = StyleSheet.create({
     color: THEME.colors.textOnPrimary,
     includeFontPadding: false,
     textAlign: 'center'
+  },
+  chatUnreadDot: {
+    position: 'absolute',
+    top: -2,
+    left: -6,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: THEME.colors.success,
+    borderWidth: 1.5,
+    borderColor: THEME.colors.card
   },
 
   // Center Action Button FAB (Sleek circular Neon Volt hero button)

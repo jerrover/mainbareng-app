@@ -14,7 +14,7 @@ import {
   Pressable
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path, Circle, Line } from 'react-native-svg';
+import Svg, { Path, Circle, Line, Polyline } from 'react-native-svg';
 import { THEME } from '../theme';
 import { RootStackScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
@@ -22,8 +22,15 @@ import RatingModal from '../components/RatingModal';
 import PlayerCard from '../components/PlayerCard';
 import PlayerProfileSheet from '../components/PlayerProfileSheet';
 import LobbyHeroHeader from '../components/LobbyHeroHeader';
+import SessionChatView from '../components/SessionChatView';
 import StatusBadge from '../components/StatusBadge';
-import { api, ApiSession, ReceiptUploadError, SessionReceiptRecord } from '../services/api';
+import {
+  api,
+  ApiSession,
+  ApiSessionMessage,
+  ReceiptUploadError,
+  SessionReceiptRecord
+} from '../services/api';
 import type { ApiReviewTarget, SubmitReviewItem } from '../services/api';
 import {
   cancelSessionReminder,
@@ -37,6 +44,7 @@ import {
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 import { useReviewBadgeStore } from '../store/reviewBadgeStore';
+import { useChatUnreadStore } from '../store/chatUnreadStore';
 
 type Props = RootStackScreenProps<'Lobby'>;
 
@@ -134,9 +142,20 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const [previewReceipt, setPreviewReceipt] = useState<ReceiptPreviewTarget | null>(null);
 
   const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
+  const unreadBySession = useChatUnreadStore((s) => s.unreadBySession);
+  const markSessionRead = useChatUnreadStore((s) => s.markSessionRead);
+  const incrementSessionUnread = useChatUnreadStore((s) => s.incrementSessionUnread);
 
   const [activeTeamTab, setActiveTeamTab] = useState<'all' | 'A' | 'B'>('all');
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
+
+  // Session Chat Room state
+  const [activeLobbyView, setActiveLobbyView] = useState<'info' | 'chat'>('info');
+  const [chatMessages, setChatMessages] = useState<ApiSessionMessage[]>([]);
+  const [isLoadingChat, setIsLoadingChat] = useState<boolean>(false);
+  const [isSendingChat, setIsSendingChat] = useState<boolean>(false);
+  const [chatCanSend, setChatCanSend] = useState<boolean>(true);
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
 
   // Custom Bento Alert & Action Sheet State
   const [alertConfig, setAlertConfig] = useState<{
@@ -610,11 +629,11 @@ export default function LobbyScreen({ route, navigation }: Props) {
 
     showConfirm({
       type: 'warning',
-      title: 'Batalkan Keikutsertaan?',
-      message: `${slotLabel} akan dilepas kembali ke publik. Susunan tim dan alokasi slot akan di-reset.`,
-      contextBadge: `${slotLabel} Akan Dikosongkan`,
-      primaryButtonText: 'Ya, Batalkan Slot',
-      secondaryButtonText: 'Tetap Ikut di Sesi Ini',
+      title: 'Yakin Keluar dari Sesi?',
+      message: 'Slot kamu bakal dibuka lagi buat pemain lain, dan susunan tim sementara bakal diulang.',
+      contextBadge: 'KELUAR SESI',
+      primaryButtonText: 'Ya, Keluar',
+      secondaryButtonText: 'Tetap Ikut',
       onConfirm: async () => {
         closeAlert();
         if (!user) return;
@@ -622,22 +641,22 @@ export default function LobbyScreen({ route, navigation }: Props) {
         if (!currentSession?.id) {
           // Local fallback
           setParticipants(participants.filter((p) => p.userId !== user.id));
-          showAlert('success', 'Slot Dibatalkan', 'Kamu sudah keluar dari sesi ini.');
+          showAlert('success', 'Berhasil Keluar', 'Kamu sudah keluar dari sesi ini.');
           return;
         }
 
         setIsLeaving(true);
         try {
-          const res = await api.leaveSession(currentSession.id, user.id);
+          await api.leaveSession(currentSession.id, user.id);
           await cancelSessionReminder(currentSession.id);
           showAlert(
             'success',
-            'Slot Berhasil Dibatalkan',
-            `Slot #${res.released_slot} telah dilepas kembali.`
+            'Berhasil Keluar',
+            'Kamu sudah keluar dari sesi ini.'
           );
           await loadSessionAndRoster(false);
         } catch (err: any) {
-          showAlert('error', 'Gagal Membatalkan Slot', err.message || 'Tidak dapat membatalkan slot.');
+          showAlert('error', 'Gagal Keluar Sesi', err.message || 'Coba beberapa saat lagi ya.');
         } finally {
           setIsLeaving(false);
         }
@@ -1062,11 +1081,193 @@ export default function LobbyScreen({ route, navigation }: Props) {
     }, 120);
   };
 
+  // 7. Session Chat Room: Fetch history + Realtime scoped per session_id
+  useEffect(() => {
+    if (!currentSession?.id || !isEffectivelyJoined) {
+      setChatMessages([]);
+      setUnreadChatCount(0);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoadingChat(true);
+    api
+      .getSessionMessages(currentSession.id, 50)
+      .then((res) => {
+        if (!cancelled) {
+          setChatMessages(res.messages);
+          setChatCanSend(res.can_send);
+        }
+      })
+      .catch(() => {
+        // Silent; chat view shows empty state or user can retry
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingChat(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentSession?.id, isEffectivelyJoined]);
+
+  useEffect(() => {
+    if (!currentSession?.id || !isEffectivelyJoined) {
+      return;
+    }
+
+    const sessionId = currentSession.id;
+    const channel = supabase
+      .channel(`session-chat-${sessionId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'session_messages',
+          filter: `session_id=eq.${sessionId}`
+        },
+        (payload: any) => {
+          const row = payload?.new;
+          if (!row?.id) return;
+
+          const matchedPlayer = participants.find((p) => p.userId === row.user_id);
+          const incoming: ApiSessionMessage = {
+            id: row.id,
+            session_id: row.session_id,
+            user_id: row.user_id,
+            sender_name:
+              matchedPlayer?.name ||
+              (row.user_id === user?.id ? user?.user_metadata?.full_name || 'Kamu' : 'Pemain Mabar'),
+            sender_avatar_url: matchedPlayer?.avatarUrl || null,
+            is_host: Boolean(currentSession?.host_id && row.user_id === currentSession.host_id),
+            message: row.message,
+            created_at: row.created_at
+          };
+
+          setChatMessages((prev) => {
+            if (prev.some((m) => m.id === incoming.id)) return prev;
+            return [...prev, incoming];
+          });
+
+          if (activeLobbyView !== 'chat' && row.user_id !== user?.id) {
+            setUnreadChatCount((c) => c + 1);
+            incrementSessionUnread(sessionId);
+          } else if (activeLobbyView === 'chat') {
+            markSessionRead(sessionId);
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [currentSession?.id, currentSession?.host_id, isEffectivelyJoined, participants, activeLobbyView, user?.id, user?.user_metadata?.full_name, incrementSessionUnread, markSessionRead]);
+
+  useEffect(() => {
+    if (currentSession?.id && activeLobbyView !== 'chat') {
+      const storeUnread = unreadBySession[currentSession.id] || 0;
+      setUnreadChatCount((prev) => Math.max(prev, storeUnread));
+    }
+  }, [currentSession?.id, activeLobbyView, unreadBySession]);
+
+  useEffect(() => {
+    const canSend =
+      currentSession?.status !== 'COMPLETED' && currentSession?.status !== 'CANCELLED';
+    setChatCanSend(canSend);
+  }, [currentSession?.status]);
+
+  const handleSwitchLobbyView = (nextView: 'info' | 'chat') => {
+    setActiveLobbyView(nextView);
+    if (nextView === 'chat') {
+      setUnreadChatCount(0);
+      markSessionRead(currentSession?.id);
+    }
+  };
+
+  const handleSendChatMessage = async (text: string) => {
+    if (!currentSession?.id || !user?.id) return;
+    const tempId = `temp-${Date.now()}`;
+    const optimistic: ApiSessionMessage = {
+      id: tempId,
+      session_id: currentSession.id,
+      user_id: user.id,
+      sender_name: user.user_metadata?.full_name || 'Kamu',
+      sender_avatar_url: null,
+      is_host: isHostUser,
+      message: text,
+      created_at: new Date().toISOString()
+    };
+
+    setChatMessages((prev) => [...prev, optimistic]);
+    setIsSendingChat(true);
+    try {
+      const saved = await api.sendSessionMessage(currentSession.id, text);
+      setChatMessages((prev) => {
+        const withoutTemp = prev.filter((m) => m.id !== tempId);
+        if (withoutTemp.some((m) => m.id === saved.id)) return withoutTemp;
+        return [...withoutTemp, saved];
+      });
+    } catch (err: any) {
+      setChatMessages((prev) => prev.filter((m) => m.id !== tempId));
+      showAlert('error', 'Gagal Mengirim Pesan', err?.message || 'Coba lagi sebentar ya.');
+    } finally {
+      setIsSendingChat(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      {isEffectivelyJoined && activeLobbyView === 'chat' ? (
+        <View style={styles.chatShell}>
+          <View style={styles.chatTopBar}>
+            <TouchableOpacity
+              style={styles.chatBackBtn}
+              activeOpacity={0.7}
+              onPress={() => handleSwitchLobbyView('info')}
+              accessibilityLabel="Kembali ke Info Lobby"
+            >
+              <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+                <Polyline
+                  points="15 18 9 12 15 6"
+                  stroke={THEME.colors.text}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </Svg>
+            </TouchableOpacity>
+
+            <View style={styles.chatHeaderTitleCol}>
+              <Text style={styles.chatHeaderTitle} numberOfLines={1}>
+                Obrolan Sesi
+              </Text>
+              <Text style={styles.chatHeaderSub} numberOfLines={1}>
+                {currentSession?.title || routeSessionTitle || 'Lobby'} · {participants.length} peserta
+              </Text>
+            </View>
+          </View>
+
+          <SessionChatView
+            messages={chatMessages}
+            currentUserId={user?.id}
+            isLoading={isLoadingChat}
+            canSend={chatCanSend}
+            isSending={isSendingChat}
+            onSend={handleSendChatMessage}
+          />
+        </View>
+      ) : (
+      <View style={styles.flexContainer}>
       <ScrollView
         style={styles.container}
-        contentContainerStyle={[styles.contentContainer, { paddingBottom: bottomPadding }]}
+        contentContainerStyle={[
+          styles.contentContainer,
+          { paddingBottom: isEffectivelyJoined ? bottomPadding + 68 : bottomPadding }
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -1775,7 +1976,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                               strokeLinecap="round"
                             />
                           </Svg>
-                          <Text style={styles.leaveSlotBtnText}>Batalkan Keikutsertaan</Text>
+                          <Text style={styles.leaveSlotBtnText}>Batal Ikut</Text>
                         </>
                       )}
                     </TouchableOpacity>
@@ -1807,6 +2008,38 @@ export default function LobbyScreen({ route, navigation }: Props) {
           </View>
         )}
       </ScrollView>
+
+      {isEffectivelyJoined && (
+        <TouchableOpacity
+          style={[
+            styles.floatingChatPill,
+            { bottom: Math.max(insets.bottom + 16, 24) }
+          ]}
+          activeOpacity={0.85}
+          onPress={() => handleSwitchLobbyView('chat')}
+          accessibilityLabel="Buka Obrolan Sesi"
+        >
+          <Svg width={17} height={17} viewBox="0 0 24 24" fill="none">
+            <Path
+              d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"
+              stroke={THEME.colors.primary}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Svg>
+          <Text style={styles.floatingChatText}>Obrolan</Text>
+          {unreadChatCount > 0 ? (
+            <View style={styles.chatUnreadBadge}>
+              <Text style={styles.chatUnreadText}>
+                {unreadChatCount > 9 ? '9+' : unreadChatCount}
+              </Text>
+            </View>
+          ) : null}
+        </TouchableOpacity>
+      )}
+      </View>
+      )}
 
       {/* Receipt Image Preview & Host Decision Modal */}
       <Modal
@@ -2811,6 +3044,90 @@ const styles = StyleSheet.create({
     fontFamily: THEME.typography.fonts.bold,
     fontSize: 13,
     color: THEME.colors.text,
+    includeFontPadding: false
+  },
+
+  // Floating Chat Pill & Session Chat Shell
+  flexContainer: {
+    flex: 1
+  },
+  floatingChatPill: {
+    position: 'absolute',
+    right: THEME.spatial.screenPaddingHorizontal,
+    height: 48,
+    paddingHorizontal: 16,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1.5,
+    borderColor: THEME.colors.primaryBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
+    elevation: 8
+  },
+  floatingChatText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  chatUnreadBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6
+  },
+  chatUnreadText: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 10.5,
+    color: THEME.colors.textOnPrimary,
+    includeFontPadding: false
+  },
+  chatShell: {
+    flex: 1,
+    backgroundColor: THEME.colors.background
+  },
+  chatTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: THEME.spatial.screenPaddingHorizontal,
+    paddingTop: 8,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.colors.border
+  },
+  chatBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  chatHeaderTitleCol: {
+    flex: 1,
+    gap: 2
+  },
+  chatHeaderTitle: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 16,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  chatHeaderSub: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 11.5,
+    color: THEME.colors.textMuted,
     includeFontPadding: false
   }
 });
