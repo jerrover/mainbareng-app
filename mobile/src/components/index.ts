@@ -28,6 +28,9 @@ export type { PlayerCardProps } from './PlayerCard';
 export { default as PlayerProfileSheet } from './PlayerProfileSheet';
 export type { PlayerProfileSheetProps, SpotlightPlayerSummary } from './PlayerProfileSheet';
 
+export { default as SessionChatView } from './SessionChatView';
+export type { SessionChatViewProps } from './SessionChatView';
+
 export { default as LobbyHeroHeader } from './LobbyHeroHeader';
 export type { LobbyHeroHeaderProps } from './LobbyHeroHeader';
 

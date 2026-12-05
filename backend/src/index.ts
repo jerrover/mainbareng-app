@@ -4,6 +4,7 @@ import { cors } from 'hono/cors';
 import { serve } from '@hono/node-server';
 
 import { sessionRouter } from './routes/sessions';
+import { chatRouter } from './routes/chat';
 import { venueRouter } from './routes/venues';
 import { profileRouter } from './routes/profile';
 import { receiptRouter } from './routes/receipts';
@@ -148,6 +149,7 @@ app.get('/auth/reset-password', (c) => {
 
 // Mount Routes
 app.route('/api/sessions', sessionRouter);
+app.route('/api/sessions', chatRouter);
 app.route('/api/venues', venueRouter);
 app.route('/api/profile', profileRouter);
 app.route('/api/receipts', receiptRouter);

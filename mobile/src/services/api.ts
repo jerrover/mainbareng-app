@@ -1000,5 +1000,75 @@ export const api = {
       throw new Error(json?.error || json?.message || 'Gagal memperbarui status pembayaran.');
     }
     return json.data || null;
+  },
+
+  async getSessionMessages(
+    sessionId: string,
+    limit = 50
+  ): Promise<{ messages: ApiSessionMessage[]; can_send: boolean }> {
+    const authHeaders = await getAuthHeader();
+    if (!authHeaders.Authorization) {
+      throw new Error('Silakan masuk akun terlebih dahulu.');
+    }
+
+    const res = await fetch(
+      `${BASE_URL}/api/sessions/${sessionId}/messages?limit=${limit}`,
+      { headers: authHeaders }
+    );
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) {
+      throw new Error(json?.message || 'Gagal memuat obrolan sesi.');
+    }
+    return {
+      messages: Array.isArray(json.messages) ? json.messages : [],
+      can_send: json.can_send !== false
+    };
+  },
+
+  async sendSessionMessage(sessionId: string, message: string): Promise<ApiSessionMessage> {
+    const authHeaders = await getAuthHeader();
+    if (!authHeaders.Authorization) {
+      throw new Error('Silakan masuk akun terlebih dahulu.');
+    }
+
+    const res = await fetch(`${BASE_URL}/api/sessions/${sessionId}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders
+      },
+      body: JSON.stringify({ message })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success || !json.message) {
+      throw new Error(json?.message || 'Gagal mengirim pesan.');
+    }
+    return json.message;
+  },
+
+  async getSessionMessagesSummary(): Promise<Array<{ session_id: string; created_at: string }>> {
+    try {
+      const authHeaders = await getAuthHeader();
+      if (!authHeaders.Authorization) return [];
+      const res = await fetch(`${BASE_URL}/api/sessions/messages/summary`, {
+        headers: authHeaders
+      });
+      if (!res.ok) return [];
+      const json = await res.json().catch(() => ({}));
+      return Array.isArray(json.recent_messages) ? json.recent_messages : [];
+    } catch {
+      return [];
+    }
   }
 };
+
+export interface ApiSessionMessage {
+  id: string;
+  session_id: string;
+  user_id: string;
+  sender_name: string;
+  sender_avatar_url?: string | null;
+  is_host: boolean;
+  message: string;
+  created_at: string;
+}

@@ -17,6 +17,7 @@ import { MainTabScreenProps } from '../navigation/types';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 import { useReviewBadgeStore } from '../store/reviewBadgeStore';
+import { useChatUnreadStore } from '../store/chatUnreadStore';
 import { api, ApiSession } from '../services/api';
 import { syncSessionReminders } from '../services/notifications';
 
@@ -251,6 +252,20 @@ function ArrowUpRightIcon({ color, size = 16 }: { color: string; size?: number }
   );
 }
 
+function ChatBubbleIcon({ color, size = 11 }: { color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"
+        stroke={color}
+        strokeWidth={2.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 function ChevronRightIcon({ color, size = 15 }: { color: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -318,6 +333,8 @@ export default function MySessionsScreen({ navigation }: Props) {
   const pendingCount = useReviewBadgeStore((s) => s.pendingCount);
   const pendingSessionIds = useReviewBadgeStore((s) => s.pendingSessionIds);
   const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
+  const unreadBySession = useChatUnreadStore((s) => s.unreadBySession);
+  const refreshChatUnread = useChatUnreadStore((s) => s.refreshChatUnread);
 
   const [activeSegment, setActiveSegment] = useState<TabSegment>('active');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -466,8 +483,9 @@ export default function MySessionsScreen({ navigation }: Props) {
     useCallback(() => {
       if (user?.id) {
         refreshPendingReviews(user.id);
+        refreshChatUnread(user.id);
       }
-    }, [user?.id, refreshPendingReviews])
+    }, [user?.id, refreshPendingReviews, refreshChatUnread])
   );
 
   const handleOpenMaps = (mapsUrl?: string | null, venueName?: string) => {
@@ -528,6 +546,7 @@ export default function MySessionsScreen({ navigation }: Props) {
     const totalSlots = session.max_slots || 10;
     const filledSlots = session.participantCount;
     const priceStr = formatShortPrice(session.estimated_cost_total, totalSlots);
+    const unreadCount = unreadBySession[session.id] || 0;
 
     return (
       <TouchableOpacity
@@ -539,9 +558,19 @@ export default function MySessionsScreen({ navigation }: Props) {
           <Text style={[styles.heroSportMeta, { color: st.textHex }]}>
             {sport} · {format}
           </Text>
-          <Text style={styles.heroStatusText}>
-            {session.isHost ? 'Kamu Host' : 'Slot Terkonfirmasi'}
-          </Text>
+          <View style={styles.heroTopRight}>
+            {unreadCount > 0 ? (
+              <View style={styles.unreadChatPill}>
+                <ChatBubbleIcon color={THEME.colors.primary} size={11} />
+                <Text style={styles.unreadChatPillText}>
+                  {unreadCount > 99 ? '99+' : unreadCount} baru
+                </Text>
+              </View>
+            ) : null}
+            <Text style={styles.heroStatusText}>
+              {session.isHost ? 'Kamu Host' : 'Slot Terkonfirmasi'}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.heroMiddle}>
@@ -607,6 +636,7 @@ export default function MySessionsScreen({ navigation }: Props) {
     const venueName = session.venues?.name || session.custom_location || 'Venue Mabar';
     const totalSlots = session.max_slots || 10;
     const filledSlots = session.participantCount;
+    const unreadCount = unreadBySession[session.id] || 0;
 
     return (
       <TouchableOpacity
@@ -651,6 +681,14 @@ export default function MySessionsScreen({ navigation }: Props) {
             </View>
 
             <View style={styles.agendaActions}>
+              {unreadCount > 0 ? (
+                <View style={styles.unreadChatPill}>
+                  <ChatBubbleIcon color={THEME.colors.primary} size={10} />
+                  <Text style={styles.unreadChatPillText}>
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </Text>
+                </View>
+              ) : null}
               <TouchableOpacity
                 onPress={() => handleOpenMaps(session.venues?.maps_url, venueName)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1402,6 +1440,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10
+  },
+  heroTopRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8
+  },
+  unreadChatPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder
+  },
+  unreadChatPillText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 10,
+    color: THEME.colors.primary,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
   },
 
   // History
