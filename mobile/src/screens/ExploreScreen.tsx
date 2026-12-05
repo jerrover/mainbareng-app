@@ -1050,7 +1050,10 @@ export default function ExploreScreen({ navigation }: Props) {
                     >
                       <View>
                         <View style={styles.bentoTopRow}>
-                          <Text style={[styles.bentoSport, { color: st.textHex }]}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.bentoSport, { color: st.textHex }]}
+                          >
                             {sport.toUpperCase()}
                           </Text>
                           <Text style={styles.bentoTime}>{timeStr}</Text>
@@ -1065,10 +1068,11 @@ export default function ExploreScreen({ navigation }: Props) {
                       </View>
 
                       <View style={styles.bentoBottomRow}>
-                        <Text style={styles.bentoPlayers}>
+                        <Text numberOfLines={1} style={styles.bentoPlayers}>
                           {stats.filled}/{stats.total} pemain
                         </Text>
                         <Text
+                          numberOfLines={1}
                           style={[
                             styles.bentoPrice,
                             price.isFree && { color: st.textHex }
@@ -1650,19 +1654,23 @@ const styles = StyleSheet.create({
   bentoTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start'
+    alignItems: 'baseline',
+    gap: 6
   },
   bentoSport: {
+    flex: 1,
+    flexShrink: 1,
     fontFamily: THEME.typography.fonts.extraBold,
-    fontSize: 10,
-    letterSpacing: 0.6,
+    fontSize: 9.5,
+    letterSpacing: 0.4,
     includeFontPadding: false
   },
   bentoTime: {
     fontFamily: THEME.typography.fonts.extraBold,
-    fontSize: 18,
+    fontSize: 15,
     color: THEME.colors.text,
     fontVariant: ['tabular-nums'],
+    flexShrink: 0,
     includeFontPadding: false
   },
   bentoTitle: {
@@ -1684,12 +1692,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 6,
     paddingTop: 10,
     marginTop: 8,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.08)'
   },
   bentoPlayers: {
+    flex: 1,
+    flexShrink: 1,
     fontFamily: THEME.typography.fonts.medium,
     fontSize: 10,
     color: THEME.colors.textSecondary,
@@ -1698,9 +1709,10 @@ const styles = StyleSheet.create({
   },
   bentoPrice: {
     fontFamily: THEME.typography.fonts.extraBold,
-    fontSize: 13,
+    fontSize: 12.5,
     color: THEME.colors.text,
     fontVariant: ['tabular-nums'],
+    flexShrink: 0,
     includeFontPadding: false
   }
 });
