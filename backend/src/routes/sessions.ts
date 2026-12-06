@@ -16,6 +16,8 @@ import {
   createSessionSchema,
   joinSessionSchema,
   leaveSessionSchema,
+  normalizeRequiredSkillLevel,
+  normalizeSessionNotes,
   reviewTargetsQuerySchema,
   sessionUuidParamSchema,
   submitPeerReviewsSchema,
@@ -176,9 +178,26 @@ sessionRouter.post('/create', authMiddleware, async (c) => {
     return c.json({ success: false, message: 'Host harus menggunakan akun yang sedang masuk.' }, 403);
   }
 
+  const skillLevelResult = normalizeRequiredSkillLevel(parsed.data.required_skill_level);
+  if (skillLevelResult.error) {
+    return c.json({ success: false, message: skillLevelResult.error }, 400);
+  }
+
+  const notesResult = normalizeSessionNotes(parsed.data.notes);
+  if (notesResult.error) {
+    return c.json({ success: false, message: notesResult.error }, 400);
+  }
+
   try {
     const { data, error } = await supabase
-      .rpc('create_session_with_host', { p_session: { ...parsed.data, host_id: userId } })
+      .rpc('create_session_with_host', {
+        p_session: {
+          ...parsed.data,
+          host_id: userId,
+          required_skill_level: skillLevelResult.value,
+          notes: notesResult.value
+        }
+      })
       .single();
     if (error) throw error;
 
@@ -853,6 +872,93 @@ sessionRouter.patch('/:id/status', authMiddleware, async (c) => {
     }
 
     return c.json({ success: true, data: updatedSession }, 200);
+  } catch (err: any) {
+    return c.json({ success: false, error: err.message }, 500);
+  }
+});
+
+// PATCH /api/sessions/:id - Host memperbarui catatan / target level sesi aktif
+sessionRouter.patch('/:id', authMiddleware, async (c) => {
+  const authUser = c.get('user');
+  const paramParse = sessionUuidParamSchema.safeParse({ id: c.req.param('id') });
+  if (!paramParse.success) {
+    return c.json({ success: false, error: paramParse.error.issues[0]?.message || 'Invalid session id' }, 400);
+  }
+
+  let rawBody: any;
+  try {
+    rawBody = await c.req.json();
+  } catch {
+    return c.json({ success: false, error: 'Payload JSON tidak valid.' }, 400);
+  }
+
+  const hasNotes = rawBody && typeof rawBody === 'object' && 'notes' in rawBody;
+  const hasSkillLevel = rawBody && typeof rawBody === 'object' && 'required_skill_level' in rawBody;
+
+  if (!hasNotes && !hasSkillLevel) {
+    return c.json(
+      { success: false, error: 'Minimal sertakan notes atau required_skill_level untuk diperbarui.' },
+      400
+    );
+  }
+
+  const updateFields: Record<string, any> = {
+    updated_at: new Date().toISOString()
+  };
+
+  if (hasNotes) {
+    const notesResult = normalizeSessionNotes(rawBody.notes);
+    if (notesResult.error) {
+      return c.json({ success: false, error: notesResult.error }, 400);
+    }
+    updateFields.notes = notesResult.value;
+  }
+
+  if (hasSkillLevel) {
+    const skillResult = normalizeRequiredSkillLevel(rawBody.required_skill_level);
+    if (skillResult.error) {
+      return c.json({ success: false, error: skillResult.error }, 400);
+    }
+    updateFields.required_skill_level = skillResult.value;
+  }
+
+  const sessionId = paramParse.data.id;
+
+  try {
+    const { data: session, error: sessionErr } = await supabase
+      .from('sessions')
+      .select('id, host_id, status')
+      .eq('id', sessionId)
+      .maybeSingle();
+
+    if (sessionErr) {
+      return c.json({ success: false, error: sessionErr.message }, 500);
+    }
+    if (!session) {
+      return c.json({ success: false, error: 'Sesi tidak ditemukan.' }, 404);
+    }
+    if (session.host_id !== authUser.id) {
+      return c.json({ success: false, error: 'Hanya Host yang dapat mengedit informasi sesi.' }, 403);
+    }
+    if (session.status === 'COMPLETED' || session.status === 'CANCELLED') {
+      return c.json(
+        { success: false, error: `Sesi berstatus ${session.status} tidak dapat diubah lagi.` },
+        409
+      );
+    }
+
+    const { data: updated, error: updateErr } = await supabase
+      .from('sessions')
+      .update(updateFields)
+      .eq('id', sessionId)
+      .select('*, profiles:host_id(full_name, credit_score, avatar_url), venues(*)')
+      .single();
+
+    if (updateErr) {
+      return c.json({ success: false, error: updateErr.message }, 500);
+    }
+
+    return c.json({ success: true, data: updated }, 200);
   } catch (err: any) {
     return c.json({ success: false, error: err.message }, 500);
   }

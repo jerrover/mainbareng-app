@@ -26,6 +26,9 @@ type Props = MainTabScreenProps<'Create'>;
 type SportType = 'Futsal' | 'Badminton' | 'Basket' | 'MLBB';
 type MatchFormat = 'balanced' | 'casual';
 type VisibilityType = 'public' | 'private';
+type SkillLevelOption = 'Beginner' | 'Intermediate' | 'Advanced';
+
+const SKILL_LEVEL_OPTIONS: SkillLevelOption[] = ['Beginner', 'Intermediate', 'Advanced'];
 
 interface DayOption {
   offset: number;
@@ -342,6 +345,8 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
 
   // Step 3: Aturan & Publish State
   const [minCreditScore, setMinCreditScore] = useState(70);
+  const [selectedSkillLevels, setSelectedSkillLevels] = useState<SkillLevelOption[]>([]);
+  const [hostNotes, setHostNotes] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Alert State
@@ -464,6 +469,8 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     setDurationHours(2);
     setCostOverride(null);
     setMinCreditScore(70);
+    setSelectedSkillLevels([]);
+    setHostNotes('');
     if (venuesList.length > 0) {
       const defaultVenue = pickDefaultVenue(venuesList, 'Futsal');
       if (defaultVenue) {
@@ -592,6 +599,36 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     return `${quota}P Party`;
   }, [matchFormat, quota]);
 
+  const orderedSelectedSkillLevels = useMemo(
+    () => SKILL_LEVEL_OPTIONS.filter((lvl) => selectedSkillLevels.includes(lvl)),
+    [selectedSkillLevels]
+  );
+
+  const resolvedSkillLevelPayload = useMemo(
+    () =>
+      orderedSelectedSkillLevels.length === 0
+        ? 'All Levels'
+        : orderedSelectedSkillLevels.join(', '),
+    [orderedSelectedSkillLevels]
+  );
+
+  const skillLevelDisplayLabel = useMemo(
+    () =>
+      orderedSelectedSkillLevels.length === 0
+        ? 'Semua Level'
+        : orderedSelectedSkillLevels.join(' · '),
+    [orderedSelectedSkillLevels]
+  );
+
+  const handleToggleSkillLevel = (level: SkillLevelOption) => {
+    setSelectedSkillLevels((prev) => {
+      const next = prev.includes(level)
+        ? prev.filter((item) => item !== level)
+        : [...prev, level];
+      return next.length === SKILL_LEVEL_OPTIONS.length ? [] : next;
+    });
+  };
+
   // Handle Step Navigation
   const handleNextStep = () => {
     if (step === 1) {
@@ -686,8 +723,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         duration_minutes: durationHours * 60,
         max_slots: quota,
         min_credit_score: minCreditScore,
+        required_skill_level: resolvedSkillLevelPayload,
         team_format: matchFormat === 'balanced' ? '2_teams' : 'free_for_all',
-        estimated_cost_total: parsedCost
+        estimated_cost_total: parsedCost,
+        notes: hostNotes.trim() ? hostNotes.trim() : null
       });
 
       showAlert(
@@ -1552,6 +1591,73 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
               </Text>
             </View>
 
+            {/* Target Level Main (Multi-select) */}
+            <View style={styles.fieldSection}>
+              <View style={styles.fieldHeader}>
+                <Text style={styles.fieldEyebrow}>TARGET LEVEL MAIN</Text>
+                <Text style={styles.skillSelectedSummary}>{skillLevelDisplayLabel}</Text>
+              </View>
+              <View style={styles.skillChipRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.skillChip,
+                    selectedSkillLevels.length === 0 && styles.skillChipActive
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedSkillLevels([])}
+                >
+                  <Text
+                    style={[
+                      styles.skillChipText,
+                      selectedSkillLevels.length === 0 && styles.skillChipTextActive
+                    ]}
+                  >
+                    Semua Level
+                  </Text>
+                </TouchableOpacity>
+                {SKILL_LEVEL_OPTIONS.map((level) => {
+                  const active = selectedSkillLevels.includes(level);
+                  return (
+                    <TouchableOpacity
+                      key={level}
+                      style={[styles.skillChip, active && styles.skillChipActive]}
+                      activeOpacity={0.8}
+                      onPress={() => handleToggleSkillLevel(level)}
+                    >
+                      <Text
+                        style={[styles.skillChipText, active && styles.skillChipTextActive]}
+                      >
+                        {level}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={styles.creditHelper}>
+                Bisa pilih lebih dari 1 level (mis. Beginner + Intermediate), atau pilih Semua Level.
+              </Text>
+            </View>
+
+            {/* Catatan Host (Opsional) */}
+            <View style={styles.fieldSection}>
+              <View style={styles.fieldHeader}>
+                <Text style={styles.fieldEyebrow}>CATATAN HOST (OPSIONAL)</Text>
+                <Text style={styles.notesCounter}>{hostNotes.length}/500</Text>
+              </View>
+              <View style={styles.notesInputBox}>
+                <TextInput
+                  style={styles.notesInput}
+                  value={hostNotes}
+                  onChangeText={setHostNotes}
+                  placeholder="Contoh: Lapang 2, bawa sepatu non-marking, kumpul 10 menit sebelum mulai..."
+                  placeholderTextColor={THEME.colors.textMuted}
+                  multiline
+                  maxLength={500}
+                  textAlignVertical="top"
+                />
+              </View>
+            </View>
+
             {/* Pratinjau Kartu Explore (Match Pass) */}
             <View style={styles.fieldSection}>
               <Text style={styles.fieldEyebrow}>PRATINJAU KARTU EXPLORE</Text>
@@ -1604,6 +1710,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 <Text style={styles.ledgerVal} numberOfLines={1}>
                   {resolvedVenueName}
                 </Text>
+              </View>
+              <View style={styles.ledgerRow}>
+                <Text style={styles.ledgerKey}>Target Level</Text>
+                <Text style={styles.ledgerVal}>{skillLevelDisplayLabel}</Text>
               </View>
               <View style={styles.ledgerRow}>
                 <Text style={styles.ledgerKey}>Total Sewa</Text>
@@ -2478,6 +2588,61 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: THEME.colors.textMuted,
     includeFontPadding: false
+  },
+  skillSelectedSummary: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  skillChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8
+  },
+  skillChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: THEME.radius.md,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder
+  },
+  skillChipActive: {
+    backgroundColor: THEME.colors.primaryMuted,
+    borderColor: THEME.colors.primary
+  },
+  skillChipText: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 12.5,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  skillChipTextActive: {
+    fontFamily: THEME.typography.fonts.bold,
+    color: THEME.colors.primary
+  },
+  notesCounter: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 10.5,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  notesInputBox: {
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 11
+  },
+  notesInput: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: THEME.colors.text,
+    minHeight: 74,
+    padding: 0
   },
   summaryLedgerCard: {
     backgroundColor: THEME.colors.card,

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -336,9 +336,11 @@ export default function MySessionsScreen({ navigation }: Props) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
-  const loadMySessions = useCallback(async (isPullRefresh = false) => {
+  const hasLoadedOnceRef = useRef(false);
+
+  const loadMySessions = useCallback(async (isPullRefresh = false, silent = false) => {
     if (isPullRefresh) setIsRefreshing(true);
-    else setIsLoading(true);
+    else if (!silent) setIsLoading(true);
 
     try {
       if (!user?.id) {
@@ -441,7 +443,8 @@ export default function MySessionsScreen({ navigation }: Props) {
     } catch (err: any) {
       console.warn('[MySessionsScreen] Error in loadMySessions:', err?.message || err);
     } finally {
-      setIsLoading(false);
+      hasLoadedOnceRef.current = true;
+      if (!silent) setIsLoading(false);
       setIsRefreshing(false);
     }
   }, [user?.id]);
@@ -455,14 +458,14 @@ export default function MySessionsScreen({ navigation }: Props) {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'session_participants' },
         () => {
-          loadMySessions();
+          loadMySessions(false, true);
         }
       )
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'sessions' },
         () => {
-          loadMySessions();
+          loadMySessions(false, true);
         }
       )
       .subscribe();
@@ -474,11 +477,14 @@ export default function MySessionsScreen({ navigation }: Props) {
 
   useFocusEffect(
     useCallback(() => {
+      if (hasLoadedOnceRef.current) {
+        loadMySessions(false, true);
+      }
       if (user?.id) {
         refreshPendingReviews(user.id);
         refreshChatUnread(user.id);
       }
-    }, [user?.id, refreshPendingReviews, refreshChatUnread])
+    }, [user?.id, loadMySessions, refreshPendingReviews, refreshChatUnread])
   );
 
   const handleOpenMaps = (mapsUrl?: string | null, venueName?: string) => {

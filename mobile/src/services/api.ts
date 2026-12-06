@@ -149,8 +149,10 @@ export interface CreateSessionPayload {
   duration_minutes?: number;
   max_slots: number;
   min_credit_score?: number;
+  required_skill_level?: string | null;
   team_format?: '2_teams' | 'free_for_all';
   estimated_cost_total?: number;
+  notes?: string | null;
 }
 
 // --- Peer review (Wave 4) ---
@@ -354,7 +356,40 @@ export const api = {
     if (!res.ok || !json.success) {
       throw new Error(json.message || json.error || 'Gagal membuat sesi');
     }
-    return json.data;
+
+    const created: ApiSession = json.data;
+    const syncPatch: Record<string, any> = {};
+    if (
+      payload.notes !== undefined &&
+      (created.notes ?? null) !== (payload.notes ?? null)
+    ) {
+      syncPatch.notes = payload.notes ?? null;
+    }
+    if (
+      payload.required_skill_level !== undefined &&
+      (created.required_skill_level ?? null) !== (payload.required_skill_level ?? null)
+    ) {
+      syncPatch.required_skill_level = payload.required_skill_level ?? null;
+    }
+
+    // Jika server produksi belum deploy field notes/required_skill_level, sinkronkan via RLS host
+    if (Object.keys(syncPatch).length > 0 && created?.id && payload.host_id) {
+      const { data: synced } = await supabase
+        .from('sessions')
+        .update({ ...syncPatch, updated_at: new Date().toISOString() })
+        .match({ id: created.id, host_id: payload.host_id })
+        .select('notes, required_skill_level')
+        .maybeSingle();
+      if (synced) {
+        return {
+          ...created,
+          notes: synced.notes ?? created.notes,
+          required_skill_level: synced.required_skill_level ?? created.required_skill_level
+        };
+      }
+    }
+
+    return created;
   },
 
   async joinSession(sessionId: string, userId: string): Promise<{ slot_number: number; session_locked: boolean }> {
@@ -455,6 +490,61 @@ export const api = {
     } catch (err: any) {
       throw new Error(err.message || 'Gagal memperbarui status sesi');
     }
+  },
+
+  async updateSessionDetails(
+    sessionId: string,
+    hostId: string,
+    payload: { notes?: string | null; required_skill_level?: string | null }
+  ): Promise<ApiSession> {
+    const authHeaders = await getAuthHeader();
+    const res = await fetch(`${BASE_URL}/api/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders
+      },
+      body: JSON.stringify(payload)
+    });
+
+    let json: any = null;
+    try {
+      const text = await res.text();
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      json = null;
+    }
+
+    if (res.ok && json?.success) {
+      return json.data;
+    }
+
+    // Fallback ke direct Supabase RLS host update bila deployment Vercel belum mencakup PATCH /api/sessions/:id
+    if (res.status === 404) {
+      const updateFields: Record<string, any> = {
+        updated_at: new Date().toISOString()
+      };
+      if (payload.notes !== undefined) {
+        updateFields.notes = payload.notes?.trim() ? payload.notes.trim() : null;
+      }
+      if (payload.required_skill_level !== undefined) {
+        updateFields.required_skill_level = payload.required_skill_level;
+      }
+
+      const { data: updated, error: updateErr } = await supabase
+        .from('sessions')
+        .update(updateFields)
+        .match({ id: sessionId, host_id: hostId })
+        .select('*, profiles:host_id(full_name, credit_score, avatar_url), venues(*)')
+        .single();
+
+      if (updateErr) {
+        throw new Error(updateErr.message || 'Gagal menyimpan perubahan sesi.');
+      }
+      return updated as any;
+    }
+
+    throw new Error(json?.error || json?.message || `Gagal memperbarui sesi (${res.status})`);
   },
 
   async getMyProfile(): Promise<ApiProfile | null> {

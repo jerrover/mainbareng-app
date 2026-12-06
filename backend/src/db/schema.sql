@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS public.sessions (
     end_time TIMESTAMPTZ,
     max_slots INTEGER NOT NULL CHECK (max_slots > 1),
     min_credit_score INTEGER NOT NULL DEFAULT 70 CHECK (min_credit_score >= 0 AND min_credit_score <= 100),
-    required_skill_level TEXT CHECK (required_skill_level IS NULL OR required_skill_level IN ('Beginner', 'Intermediate', 'Advanced', 'All Levels')),
+    required_skill_level TEXT CHECK (required_skill_level IS NULL OR (char_length(trim(required_skill_level)) > 0 AND char_length(required_skill_level) <= 80)),
     team_format TEXT NOT NULL DEFAULT '2_teams' CHECK (team_format IN ('free_for_all', '2_teams')),
     estimated_cost_total INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost_total >= 0),
     notes TEXT,

@@ -26,8 +26,10 @@ export const createSessionSchema = z.object({
   duration_minutes: z.number().int().positive().max(2_147_483_647).default(60),
   max_slots: z.number().int().min(2).max(20),
   min_credit_score: z.number().int().min(0).max(100).default(70),
+  required_skill_level: z.union([z.string(), z.array(z.string())]).nullable().optional(),
   team_format: z.enum(['free_for_all', '2_teams']).default('2_teams'),
-  estimated_cost_total: z.number().int().min(0).max(2_147_483_647).default(0)
+  estimated_cost_total: z.number().int().min(0).max(2_147_483_647).default(0),
+  notes: z.string().nullable().optional()
 });
 
 export const joinSessionSchema = z.object({
@@ -41,6 +43,85 @@ export const leaveSessionSchema = joinSessionSchema.extend({
 });
 
 export type LeaveSessionPayload = z.infer<typeof leaveSessionSchema>;
+
+export const SKILL_LEVEL_OPTIONS = ['Beginner', 'Intermediate', 'Advanced'] as const;
+
+const SKILL_LEVEL_CANONICAL_MAP: Record<string, string> = {
+  beginner: 'Beginner',
+  intermediate: 'Intermediate',
+  advanced: 'Advanced',
+  'all levels': 'All Levels',
+  'semua level': 'All Levels'
+};
+
+/**
+ * Normalizes single or comma-separated/array skill level input into a canonical string
+ * (e.g. 'Beginner, Intermediate' or 'All Levels'). Returns an error for unknown values.
+ */
+export function normalizeRequiredSkillLevel(raw: unknown): { value: string | null; error?: string } {
+  if (raw === undefined || raw === null) {
+    return { value: null };
+  }
+
+  let tokens: string[];
+  if (Array.isArray(raw)) {
+    if (!raw.every((item) => typeof item === 'string')) {
+      return { value: null, error: 'Format required_skill_level tidak valid.' };
+    }
+    tokens = raw.map((item) => item.trim()).filter(Boolean);
+  } else if (typeof raw === 'string') {
+    tokens = raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  } else {
+    return { value: null, error: 'Format required_skill_level tidak valid.' };
+  }
+
+  if (tokens.length === 0) {
+    return { value: null };
+  }
+
+  const selected = new Set<string>();
+  for (const token of tokens) {
+    const canonical = SKILL_LEVEL_CANONICAL_MAP[token.toLowerCase()];
+    if (!canonical) {
+      return {
+        value: null,
+        error: 'Level target hanya mendukung Beginner, Intermediate, Advanced, atau All Levels.'
+      };
+    }
+    if (canonical === 'All Levels') {
+      return { value: 'All Levels' };
+    }
+    selected.add(canonical);
+  }
+
+  const ordered = SKILL_LEVEL_OPTIONS.filter((lvl) => selected.has(lvl));
+  if (ordered.length === SKILL_LEVEL_OPTIONS.length) {
+    return { value: 'All Levels' };
+  }
+
+  return { value: ordered.join(', ') };
+}
+
+/** Validates and trims optional host notes for session creation (max 500 chars). */
+export function normalizeSessionNotes(raw: unknown): { value: string | null; error?: string } {
+  if (raw === undefined || raw === null) {
+    return { value: null };
+  }
+  if (typeof raw !== 'string') {
+    return { value: null, error: 'Catatan host harus berupa teks.' };
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { value: null };
+  }
+  if (trimmed.length > 500) {
+    return { value: null, error: 'Catatan host maksimal 500 karakter.' };
+  }
+  return { value: trimmed };
+}
 
 // Participant Record sesuai spesifikasi OpenAPI ParticipantRecord
 export interface ParticipantRecord {
