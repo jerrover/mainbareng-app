@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Platform,
   useWindowDimensions
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import Svg, { Path, Circle, Line, Polyline, Rect } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import MainBarengLogo from '../components/MainBarengLogo';
@@ -348,9 +349,11 @@ export default function ExploreScreen({ navigation }: Props) {
     }
   }, [user]);
 
-  const fetchSessionsData = useCallback(async (isRefresh = false) => {
+  const hasLoadedOnceRef = useRef(false);
+
+  const fetchSessionsData = useCallback(async (isRefresh = false, silent = false) => {
     if (isRefresh) setIsRefreshing(true);
-    else setIsLoading(true);
+    else if (!silent) setIsLoading(true);
     setErrorMessage(null);
 
     try {
@@ -360,6 +363,7 @@ export default function ExploreScreen({ navigation }: Props) {
 
       if (safeData.length > 0) {
         const sessionIds = safeData.map((s) => s.id);
+        let partsData: any[] | null = null;
         const { data: parts, error: partErr } = await supabase
           .from('session_participants')
           .select('session_id, profiles:user_id(full_name)')
@@ -368,8 +372,22 @@ export default function ExploreScreen({ navigation }: Props) {
           .order('slot_number', { ascending: true });
 
         if (!partErr && parts) {
+          partsData = parts;
+        } else {
+          if (partErr) {
+            console.warn('[ExploreScreen] Fallback query participant count:', partErr.message);
+          }
+          const { data: simpleParts } = await supabase
+            .from('session_participants')
+            .select('session_id')
+            .in('session_id', sessionIds)
+            .neq('attendance_status', 'CANCELLED');
+          partsData = simpleParts || null;
+        }
+
+        if (partsData) {
           const map: Record<string, ParticipantSummary> = {};
-          parts.forEach((p: any) => {
+          partsData.forEach((p: any) => {
             if (!map[p.session_id]) {
               map[p.session_id] = { count: 0, avatars: [] };
             }
@@ -385,16 +403,19 @@ export default function ExploreScreen({ navigation }: Props) {
       } else {
         setParticipantMap({});
       }
+      hasLoadedOnceRef.current = true;
     } catch (err: any) {
       console.warn('[ExploreScreen] Gagal memuat sesi live dari API:', err);
-      setErrorMessage(
-        getFriendlyErrorMessage(err, 'Gagal memuat daftar sesi. Silakan coba lagi.')
-      );
-      if (!isRefresh) {
-        setSessions([]);
+      if (!silent) {
+        setErrorMessage(
+          getFriendlyErrorMessage(err, 'Gagal memuat daftar sesi. Silakan coba lagi.')
+        );
+        if (!isRefresh) {
+          setSessions([]);
+        }
       }
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
       setIsRefreshing(false);
     }
   }, []);
@@ -404,18 +425,26 @@ export default function ExploreScreen({ navigation }: Props) {
     fetchSessionsData();
   }, [loadUserProfile, fetchSessionsData]);
 
+  useFocusEffect(
+    useCallback(() => {
+      if (hasLoadedOnceRef.current) {
+        fetchSessionsData(false, true);
+      }
+    }, [fetchSessionsData])
+  );
+
   useEffect(() => {
     const channelName = `explore-live-updates-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
       .channel(channelName)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'sessions' }, () => {
-        fetchSessionsData(false);
+        fetchSessionsData(false, true);
       })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'session_participants' },
         () => {
-          fetchSessionsData(false);
+          fetchSessionsData(false, true);
         }
       )
       .subscribe();

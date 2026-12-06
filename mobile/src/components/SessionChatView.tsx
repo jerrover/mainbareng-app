@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -23,6 +24,7 @@ export interface SessionChatViewProps {
   canSend: boolean;
   isSending: boolean;
   onSend: (text: string) => Promise<void>;
+  onPressSender?: (message: ApiSessionMessage) => void;
 }
 
 const QUICK_REPLIES = [
@@ -31,6 +33,8 @@ const QUICK_REPLIES = [
   'Patungan udah transfer ya',
   'Main di court mana?'
 ];
+
+const CLUSTER_GAP_MS = 5 * 60 * 1000;
 
 function formatMessageTime(iso: string): string {
   try {
@@ -45,13 +49,61 @@ function formatMessageTime(iso: string): string {
   }
 }
 
+function getInitials(name: string): string {
+  const parts = (name || 'P').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'P';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function isClusteredWithPrev(current: ApiSessionMessage, prev?: ApiSessionMessage): boolean {
+  if (!prev || prev.user_id !== current.user_id) return false;
+  const curMs = new Date(current.created_at).getTime();
+  const prevMs = new Date(prev.created_at).getTime();
+  if (Number.isNaN(curMs) || Number.isNaN(prevMs)) return false;
+  return Math.abs(curMs - prevMs) < CLUSTER_GAP_MS;
+}
+
+function ChatAvatar({
+  uri,
+  name,
+  isHost
+}: {
+  uri?: string | null;
+  name: string;
+  isHost: boolean;
+}) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [uri]);
+
+  return (
+    <View style={[styles.avatarWrap, isHost && styles.avatarWrapHost]}>
+      {uri && !imageFailed ? (
+        <Image
+          source={{ uri }}
+          style={styles.avatarImg}
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        <Text style={[styles.avatarInitials, isHost && styles.avatarInitialsHost]}>
+          {getInitials(name)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 export default function SessionChatView({
   messages,
   currentUserId,
   isLoading,
   canSend,
   isSending,
-  onSend
+  onSend,
+  onPressSender
 }: SessionChatViewProps) {
   const insets = useSafeAreaInsets();
   const listRef = useRef<FlatList<ApiSessionMessage>>(null);
@@ -64,26 +116,76 @@ export default function SessionChatView({
     await onSend(trimmed);
   };
 
-  const renderMessageItem = ({ item }: { item: ApiSessionMessage }) => {
+  const renderMessageItem = ({
+    item,
+    index
+  }: {
+    item: ApiSessionMessage;
+    index: number;
+  }) => {
     const isMine = Boolean(currentUserId && item.user_id === currentUserId);
+    const prev = index > 0 ? messages[index - 1] : undefined;
+    const clustered = isClusteredWithPrev(item, prev);
     const timeStr = formatMessageTime(item.created_at);
+    const rowSpacingStyle = index > 0 ? { marginTop: clustered ? 4 : 12 } : undefined;
+
+    if (isMine) {
+      return (
+        <View style={[styles.msgRow, styles.msgRowMine, rowSpacingStyle]}>
+          <View style={[styles.bubble, styles.bubbleMine]}>
+            <Text style={styles.bubbleText}>{item.message}</Text>
+            {timeStr ? (
+              <Text style={[styles.timeText, styles.timeTextMine]}>{timeStr}</Text>
+            ) : null}
+          </View>
+        </View>
+      );
+    }
 
     return (
-      <View style={[styles.msgRow, isMine ? styles.msgRowMine : styles.msgRowOther]}>
-        {!isMine ? (
-          <View style={styles.senderRow}>
-            <Text style={styles.senderName} numberOfLines={1}>
-              {item.sender_name}
-            </Text>
-            {item.is_host ? <Text style={styles.hostTag}>· Host</Text> : null}
-          </View>
-        ) : null}
+      <View style={[styles.otherRowWrap, rowSpacingStyle]}>
+        {!clustered ? (
+          <TouchableOpacity
+            activeOpacity={onPressSender ? 0.75 : 1}
+            disabled={!onPressSender}
+            onPress={() => onPressSender?.(item)}
+            accessibilityLabel={`Lihat profil ${item.sender_name}`}
+          >
+            <ChatAvatar
+              uri={item.sender_avatar_url}
+              name={item.sender_name}
+              isHost={item.is_host}
+            />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.avatarSpacer} />
+        )}
 
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleOther]}>
-          <Text style={styles.bubbleText}>{item.message}</Text>
-          {timeStr ? (
-            <Text style={[styles.timeText, isMine && styles.timeTextMine]}>{timeStr}</Text>
+        <View style={styles.otherContentCol}>
+          {!clustered ? (
+            <TouchableOpacity
+              style={styles.senderRow}
+              activeOpacity={onPressSender ? 0.75 : 1}
+              disabled={!onPressSender}
+              onPress={() => onPressSender?.(item)}
+            >
+              <Text style={styles.senderName} numberOfLines={1}>
+                {item.sender_name}
+              </Text>
+              {item.is_host ? <Text style={styles.hostTag}>· Host</Text> : null}
+            </TouchableOpacity>
           ) : null}
+
+          <View
+            style={[
+              styles.bubble,
+              styles.bubbleOther,
+              clustered && styles.bubbleOtherClustered
+            ]}
+          >
+            <Text style={styles.bubbleText}>{item.message}</Text>
+            {timeStr ? <Text style={styles.timeText}>{timeStr}</Text> : null}
+          </View>
         </View>
       </View>
     );
@@ -222,8 +324,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: THEME.spatial.screenPaddingHorizontal,
     paddingTop: 10,
-    paddingBottom: 14,
-    gap: 10
+    paddingBottom: 14
   },
   emptyListContent: {
     flexGrow: 1,
@@ -261,15 +362,54 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
     alignItems: 'flex-end'
   },
-  msgRowOther: {
-    alignSelf: 'flex-start',
-    alignItems: 'flex-start'
+  otherRowWrap: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    maxWidth: '88%',
+    alignSelf: 'flex-start'
+  },
+  otherContentCol: {
+    flexShrink: 1,
+    alignItems: 'flex-start',
+    gap: 3
+  },
+  avatarWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    marginTop: 2
+  },
+  avatarWrapHost: {
+    borderColor: THEME.colors.primaryBorder
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%'
+  },
+  avatarInitials: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 10.5,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  avatarInitialsHost: {
+    color: THEME.colors.primary
+  },
+  avatarSpacer: {
+    width: 30
   },
   senderRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 4,
-    paddingHorizontal: 4
+    paddingHorizontal: 2
   },
   senderName: {
     fontFamily: THEME.typography.fonts.semiBold,
@@ -299,7 +439,10 @@ const styles = StyleSheet.create({
   bubbleOther: {
     backgroundColor: THEME.colors.card,
     borderColor: THEME.colors.cardBorder,
-    borderBottomLeftRadius: THEME.radius.xs
+    borderTopLeftRadius: THEME.radius.xs
+  },
+  bubbleOtherClustered: {
+    borderTopLeftRadius: THEME.radius.lg
   },
   bubbleText: {
     fontFamily: THEME.typography.fonts.regular,

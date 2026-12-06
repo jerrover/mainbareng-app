@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,10 @@ import {
   Linking,
   Modal,
   Image,
-  Pressable
+  Pressable,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Circle, Line, Polyline } from 'react-native-svg';
@@ -72,6 +75,7 @@ interface ReceiptPreviewTarget {
 
 // Fallback default host jika sesi belum ada peserta
 const DEFAULT_HOST_PLAYERS: Player[] = [];
+const LOBBY_SKILL_OPTIONS = ['Beginner', 'Intermediate', 'Advanced'] as const;
 
 function formatKickoffTime(isoDateStr?: string | null): { kickoffStr: string; remainingStr: string } {
   if (!isoDateStr) return { kickoffStr: 'Hari Ini, 19:30 WIB', remainingStr: '⏱️ Menunggu Jadwal' };
@@ -127,6 +131,10 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const [isLeaving, setIsLeaving] = useState<boolean>(false);
   const [isCancellingSession, setIsCancellingSession] = useState<boolean>(false);
   const [isCompletingSession, setIsCompletingSession] = useState<boolean>(false);
+  const [isEditInfoOpen, setIsEditInfoOpen] = useState<boolean>(false);
+  const [editNotesInput, setEditNotesInput] = useState<string>('');
+  const [editSkillLevels, setEditSkillLevels] = useState<string[]>([]);
+  const [isSavingInfo, setIsSavingInfo] = useState<boolean>(false);
   const [isLiveConnected, setIsLiveConnected] = useState<boolean>(false);
 
   // Wave 4: Rating & Sportivitas pasca-sesi
@@ -157,6 +165,22 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const [isSendingChat, setIsSendingChat] = useState<boolean>(false);
   const [chatCanSend, setChatCanSend] = useState<boolean>(true);
   const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
+
+  const participantsRef = useRef<Player[]>([]);
+  const activeLobbyViewRef = useRef<'info' | 'chat'>('info');
+  const userNameRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    participantsRef.current = participants;
+  }, [participants]);
+
+  useEffect(() => {
+    activeLobbyViewRef.current = activeLobbyView;
+  }, [activeLobbyView]);
+
+  useEffect(() => {
+    userNameRef.current = user?.user_metadata?.full_name;
+  }, [user?.user_metadata?.full_name]);
 
   // Custom Bento Alert & Action Sheet State
   const [alertConfig, setAlertConfig] = useState<{
@@ -1007,6 +1031,78 @@ export default function LobbyScreen({ route, navigation }: Props) {
     setPreviewReceipt(null);
   };
 
+  const openEditInfoModal = () => {
+    if (!currentSession) return;
+    const raw = currentSession.required_skill_level?.trim() || '';
+    if (
+      !raw ||
+      raw.toLowerCase() === 'all levels' ||
+      raw.toLowerCase() === 'semua level'
+    ) {
+      setEditSkillLevels([]);
+    } else {
+      const parsed = raw
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => (LOBBY_SKILL_OPTIONS as readonly string[]).includes(item));
+      setEditSkillLevels(
+        parsed.length === LOBBY_SKILL_OPTIONS.length ? [] : parsed
+      );
+    }
+    setEditNotesInput(currentSession.notes || '');
+    setIsEditInfoOpen(true);
+  };
+
+  const toggleEditSkillLevel = (level: string) => {
+    setEditSkillLevels((prev) => {
+      const next = prev.includes(level)
+        ? prev.filter((item) => item !== level)
+        : [...prev, level];
+      return next.length === LOBBY_SKILL_OPTIONS.length ? [] : next;
+    });
+  };
+
+  const handleSaveSessionInfo = async () => {
+    if (!currentSession?.id || !user?.id || !isHostUser) return;
+    setIsSavingInfo(true);
+    try {
+      const orderedLevels = LOBBY_SKILL_OPTIONS.filter((lvl) =>
+        editSkillLevels.includes(lvl)
+      );
+      const nextSkillPayload =
+        orderedLevels.length === 0 ? 'All Levels' : orderedLevels.join(', ');
+      const trimmedNotes = editNotesInput.trim();
+      const nextNotesPayload = trimmedNotes ? trimmedNotes : null;
+
+      const updated = await api.updateSessionDetails(currentSession.id, user.id, {
+        notes: nextNotesPayload,
+        required_skill_level: nextSkillPayload
+      });
+
+      setCurrentSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              notes: updated?.notes !== undefined ? updated.notes : nextNotesPayload,
+              required_skill_level:
+                updated?.required_skill_level !== undefined
+                  ? updated.required_skill_level
+                  : nextSkillPayload
+            }
+          : updated
+      );
+      setIsEditInfoOpen(false);
+    } catch (err: any) {
+      showAlert(
+        'error',
+        'Gagal Menyimpan Perubahan',
+        err?.message || 'Coba beberapa saat lagi.'
+      );
+    } finally {
+      setIsSavingInfo(false);
+    }
+  };
+
   const handleHostVerifyReceipt = async (
     targetUserId: string,
     status: 'VERIFIED' | 'REJECTED',
@@ -1133,14 +1229,14 @@ export default function LobbyScreen({ route, navigation }: Props) {
           const row = payload?.new;
           if (!row?.id) return;
 
-          const matchedPlayer = participants.find((p) => p.userId === row.user_id);
+          const matchedPlayer = participantsRef.current.find((p) => p.userId === row.user_id);
           const incoming: ApiSessionMessage = {
             id: row.id,
             session_id: row.session_id,
             user_id: row.user_id,
             sender_name:
               matchedPlayer?.name ||
-              (row.user_id === user?.id ? user?.user_metadata?.full_name || 'Kamu' : 'Pemain Mabar'),
+              (row.user_id === user?.id ? userNameRef.current || 'Kamu' : 'Pemain Mabar'),
             sender_avatar_url: matchedPlayer?.avatarUrl || null,
             is_host: Boolean(currentSession?.host_id && row.user_id === currentSession.host_id),
             message: row.message,
@@ -1152,10 +1248,10 @@ export default function LobbyScreen({ route, navigation }: Props) {
             return [...prev, incoming];
           });
 
-          if (activeLobbyView !== 'chat' && row.user_id !== user?.id) {
+          if (activeLobbyViewRef.current !== 'chat' && row.user_id !== user?.id) {
             setUnreadChatCount((c) => c + 1);
             incrementSessionUnread(sessionId);
-          } else if (activeLobbyView === 'chat') {
+          } else if (activeLobbyViewRef.current === 'chat') {
             markSessionRead(sessionId);
           }
         }
@@ -1165,7 +1261,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [currentSession?.id, currentSession?.host_id, isEffectivelyJoined, participants, activeLobbyView, user?.id, user?.user_metadata?.full_name, incrementSessionUnread, markSessionRead]);
+  }, [currentSession?.id, currentSession?.host_id, isEffectivelyJoined, user?.id, incrementSessionUnread, markSessionRead]);
 
   useEffect(() => {
     if (currentSession?.id && activeLobbyView !== 'chat') {
@@ -1191,12 +1287,13 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const handleSendChatMessage = async (text: string) => {
     if (!currentSession?.id || !user?.id) return;
     const tempId = `temp-${Date.now()}`;
+    const myAvatar = participantsRef.current.find((p) => p.userId === user.id)?.avatarUrl || null;
     const optimistic: ApiSessionMessage = {
       id: tempId,
       session_id: currentSession.id,
       user_id: user.id,
       sender_name: user.user_metadata?.full_name || 'Kamu',
-      sender_avatar_url: null,
+      sender_avatar_url: myAvatar,
       is_host: isHostUser,
       message: text,
       created_at: new Date().toISOString()
@@ -1218,6 +1315,30 @@ export default function LobbyScreen({ route, navigation }: Props) {
       setIsSendingChat(false);
     }
   };
+
+  const handlePressChatSender = (msg: ApiSessionMessage) => {
+    const matched = participantsRef.current.find((p) => p.userId === msg.user_id);
+    setSelectedPlayer(
+      matched || {
+        userId: msg.user_id,
+        slot: 0,
+        name: msg.sender_name,
+        avatarUrl: msg.sender_avatar_url || null,
+        role: msg.is_host ? 'Host / Kapten' : 'Pemain Mabar',
+        ovr: 80,
+        karma: 100,
+        team: null,
+        isHost: msg.is_host
+      }
+    );
+  };
+
+  const showGuestJoinExperience =
+    !isLoading &&
+    !isEffectivelyJoined &&
+    !isSessionCancelled &&
+    Boolean(currentSession) &&
+    currentSession?.status !== 'COMPLETED';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -1258,6 +1379,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
             canSend={chatCanSend}
             isSending={isSendingChat}
             onSend={handleSendChatMessage}
+            onPressSender={handlePressChatSender}
           />
         </View>
       ) : (
@@ -1266,7 +1388,12 @@ export default function LobbyScreen({ route, navigation }: Props) {
         style={styles.container}
         contentContainerStyle={[
           styles.contentContainer,
-          { paddingBottom: isEffectivelyJoined ? bottomPadding + 68 : bottomPadding }
+          {
+            paddingBottom:
+              isEffectivelyJoined || showGuestJoinExperience
+                ? bottomPadding + 78
+                : bottomPadding
+          }
         ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -1448,7 +1575,13 @@ export default function LobbyScreen({ route, navigation }: Props) {
                               </Svg>
                             )}
                           </View>
-                          <View style={isFullWidthEmpty ? styles.emptySlotTextCol : undefined}>
+                          <View
+                            style={
+                              isFullWidthEmpty
+                                ? styles.emptySlotTextCol
+                                : styles.emptySlotTextColCenter
+                            }
+                          >
                             <Text
                               style={[
                                 styles.emptySlotCardTitle,
@@ -1606,6 +1739,75 @@ export default function LobbyScreen({ route, navigation }: Props) {
             )}
           </View>
         )}
+
+        {/* MORE INFORMATION: Target Level & Catatan Host (Editable by Host) */}
+        {!isLoading && currentSession && (() => {
+          const rawSkill = currentSession.required_skill_level?.trim();
+          const skillPills =
+            !rawSkill ||
+            rawSkill.toLowerCase() === 'all levels' ||
+            rawSkill.toLowerCase() === 'semua level'
+              ? ['Semua Level']
+              : rawSkill
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+          const hostNotesText = currentSession.notes?.trim() || '';
+          const canHostEditInfo =
+            isHostUser && !isSessionCancelled && currentSession.status !== 'COMPLETED';
+
+          return (
+            <View style={styles.guestInfoSection}>
+              <Text style={styles.sectionGroupEyebrow}>MORE INFORMATION</Text>
+              <View style={styles.guestInfoCard}>
+                <View style={styles.guestLevelRow}>
+                  <Text style={styles.guestSpecLabel}>TARGET LEVEL</Text>
+                  <View style={styles.guestLevelPills}>
+                    {skillPills.map((lvl) => (
+                      <View key={lvl} style={styles.guestLevelPill}>
+                        <Text style={styles.guestLevelPillText}>{lvl}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+
+                <View style={styles.guestNotesBox}>
+                  <View style={styles.guestNotesHeaderRow}>
+                    <Text style={styles.guestNotesLabel}>CATATAN HOST</Text>
+                    {canHostEditInfo && (
+                      <TouchableOpacity
+                        style={styles.editNotesBtn}
+                        activeOpacity={0.75}
+                        onPress={openEditInfoModal}
+                      >
+                        <Svg width={12} height={12} viewBox="0 0 24 24" fill="none">
+                          <Path
+                            d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"
+                            stroke={THEME.colors.primary}
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </Svg>
+                        <Text style={styles.editNotesBtnText}>
+                          {hostNotesText ? 'Edit' : 'Tambah'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <Text
+                    style={[
+                      styles.guestNotesText,
+                      !hostNotesText && styles.guestNotesEmptyText
+                    ]}
+                  >
+                    {hostNotesText || 'Belum ada catatan khusus dari host.'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          );
+        })()}
 
         {/* Action Footer: Status & Patungan dulu, lalu Aksi Destruktif di paling bawah */}
         {(isSessionCancelled || canReview || isEffectivelyJoined) && (
@@ -2008,6 +2210,55 @@ export default function LobbyScreen({ route, navigation }: Props) {
         )}
       </ScrollView>
 
+      {showGuestJoinExperience && (
+        <View
+          style={[
+            styles.stickyJoinBar,
+            { paddingBottom: Math.max(insets.bottom + 12, 18) }
+          ]}
+        >
+          <View style={styles.stickyJoinPriceCol}>
+            <Text style={styles.stickyJoinEyebrow}>
+              {emptySlotNumbers.length > 0
+                ? `SISA ${emptySlotNumbers.length} SLOT`
+                : 'KAPASITAS PENUH'}
+            </Text>
+            <Text style={styles.stickyJoinPrice}>
+              {venueTotalCost > 0
+                ? `IDR ${fullTargetCostPerPlayer.toLocaleString('id-ID')}`
+                : 'Gratis'}
+              {venueTotalCost > 0 ? (
+                <Text style={styles.stickyJoinPriceUnit}> / org</Text>
+              ) : null}
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={[
+              styles.stickyJoinBtn,
+              (isJoining || emptySlotNumbers.length === 0) && styles.btnDisabled
+            ]}
+            activeOpacity={0.85}
+            disabled={isJoining || emptySlotNumbers.length === 0}
+            onPress={handlePromptJoinSlot}
+          >
+            {isJoining ? (
+              <ActivityIndicator size="small" color={THEME.colors.textOnPrimary} />
+            ) : (
+              <Text style={styles.stickyJoinBtnText}>
+                {emptySlotNumbers.length === 0
+                  ? 'Lobi Penuh'
+                  : !user
+                  ? 'Masuk & Gabung'
+                  : nextAvailableSlot
+                  ? `Gabung Slot #${nextAvailableSlot}`
+                  : 'Gabung Sesi'}
+              </Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      )}
+
       {isEffectivelyJoined && (
         <TouchableOpacity
           style={[
@@ -2190,6 +2441,119 @@ export default function LobbyScreen({ route, navigation }: Props) {
         onClose={() => setIsRatingVisible(false)}
         onSubmit={handleSubmitReviews}
       />
+
+      {/* Host Edit More Information Modal */}
+      <Modal
+        visible={isEditInfoOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!isSavingInfo) setIsEditInfoOpen(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          style={styles.editModalKeyboardWrap}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable
+            style={styles.editModalBackdrop}
+            onPress={() => !isSavingInfo && setIsEditInfoOpen(false)}
+          >
+            <Pressable
+              style={[
+                styles.editModalSheet,
+                { paddingBottom: Math.max(insets.bottom + 18, 26) }
+              ]}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View style={styles.editModalHandle} />
+              <Text style={styles.editModalTitle}>Edit More Information</Text>
+              <Text style={styles.editModalSubtitle}>
+                Perubahan langsung terlihat oleh seluruh pemain di lobi.
+              </Text>
+
+              <Text style={styles.editModalFieldLabel}>TARGET LEVEL</Text>
+              <View style={styles.editSkillChipRow}>
+                <TouchableOpacity
+                  style={[
+                    styles.editSkillChip,
+                    editSkillLevels.length === 0 && styles.editSkillChipActive
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={() => setEditSkillLevels([])}
+                >
+                  <Text
+                    style={[
+                      styles.editSkillChipText,
+                      editSkillLevels.length === 0 && styles.editSkillChipTextActive
+                    ]}
+                  >
+                    Semua Level
+                  </Text>
+                </TouchableOpacity>
+                {LOBBY_SKILL_OPTIONS.map((lvl) => {
+                  const active = editSkillLevels.includes(lvl);
+                  return (
+                    <TouchableOpacity
+                      key={lvl}
+                      style={[styles.editSkillChip, active && styles.editSkillChipActive]}
+                      activeOpacity={0.8}
+                      onPress={() => toggleEditSkillLevel(lvl)}
+                    >
+                      <Text
+                        style={[
+                          styles.editSkillChipText,
+                          active && styles.editSkillChipTextActive
+                        ]}
+                      >
+                        {lvl}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <View style={styles.editNotesHeader}>
+                <Text style={styles.editModalFieldLabel}>CATATAN HOST</Text>
+                <Text style={styles.editNotesCounter}>{editNotesInput.length}/500</Text>
+              </View>
+              <TextInput
+                style={styles.editNotesInput}
+                value={editNotesInput}
+                onChangeText={setEditNotesInput}
+                placeholder="Contoh: Lapang 2, bawa sepatu non-marking, info patungan kok..."
+                placeholderTextColor={THEME.colors.textMuted}
+                multiline
+                maxLength={500}
+                textAlignVertical="top"
+              />
+
+              <View style={styles.editModalActions}>
+                <TouchableOpacity
+                  style={styles.editCancelBtn}
+                  activeOpacity={0.8}
+                  disabled={isSavingInfo}
+                  onPress={() => setIsEditInfoOpen(false)}
+                >
+                  <Text style={styles.editCancelBtnText}>Batal</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.editSaveBtn, isSavingInfo && styles.btnDisabled]}
+                  activeOpacity={0.85}
+                  disabled={isSavingInfo}
+                  onPress={handleSaveSessionInfo}
+                >
+                  {isSavingInfo ? (
+                    <ActivityIndicator size="small" color={THEME.colors.textOnPrimary} />
+                  ) : (
+                    <Text style={styles.editSaveBtnText}>Simpan</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* Player Spotlight Profile Sheet */}
       <PlayerProfileSheet
@@ -2403,6 +2767,9 @@ const styles = StyleSheet.create({
   emptySlotTextCol: {
     flex: 1
   },
+  emptySlotTextColCenter: {
+    alignItems: 'center'
+  },
   emptySlotCardJoin: {
     backgroundColor: 'rgba(213, 255, 64, 0.03)',
     borderColor: 'rgba(213, 255, 64, 0.35)'
@@ -2489,6 +2856,7 @@ const styles = StyleSheet.create({
     fontFamily: THEME.typography.fonts.semiBold,
     fontSize: 9.5,
     marginTop: 5,
+    textAlign: 'center',
     includeFontPadding: false
   },
   emptySlotCardHintJoin: {
@@ -3127,6 +3495,283 @@ const styles = StyleSheet.create({
     fontFamily: THEME.typography.fonts.medium,
     fontSize: 11.5,
     color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+
+  // Pre-Join Info & Sticky CTA Bar
+  guestInfoSection: {
+    marginTop: 4,
+    marginBottom: 8
+  },
+  guestInfoCard: {
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.lg,
+    padding: 15,
+    gap: 12
+  },
+  guestLevelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12
+  },
+  guestSpecLabel: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  guestLevelPills: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 6
+  },
+  guestLevelPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder
+  },
+  guestLevelPillText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11.5,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  guestNotesBox: {
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border,
+    gap: 5
+  },
+  guestNotesHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8
+  },
+  editNotesBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder
+  },
+  editNotesBtnText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  editModalKeyboardWrap: {
+    flex: 1
+  },
+  editModalBackdrop: {
+    flex: 1,
+    backgroundColor: THEME.colors.overlay,
+    justifyContent: 'flex-end'
+  },
+  editModalSheet: {
+    backgroundColor: THEME.colors.card,
+    borderTopLeftRadius: THEME.radius.xl,
+    borderTopRightRadius: THEME.radius.xl,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 10
+  },
+  editModalHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: THEME.colors.border,
+    alignSelf: 'center',
+    marginBottom: 4
+  },
+  editModalTitle: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 17,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  editModalSubtitle: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: THEME.colors.textSecondary,
+    marginBottom: 4,
+    includeFontPadding: false
+  },
+  editModalFieldLabel: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 10,
+    letterSpacing: 0.7,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  editSkillChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4
+  },
+  editSkillChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: THEME.radius.md,
+    backgroundColor: THEME.colors.background,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder
+  },
+  editSkillChipActive: {
+    backgroundColor: THEME.colors.primaryMuted,
+    borderColor: THEME.colors.primary
+  },
+  editSkillChipText: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  editSkillChipTextActive: {
+    fontFamily: THEME.typography.fonts.bold,
+    color: THEME.colors.primary
+  },
+  editNotesHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between'
+  },
+  editNotesCounter: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 10.5,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  editNotesInput: {
+    backgroundColor: THEME.colors.background,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: THEME.colors.text,
+    minHeight: 96
+  },
+  editModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6
+  },
+  editCancelBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.background,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  editCancelBtnText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13.5,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  editSaveBtn: {
+    flex: 1.4,
+    height: 46,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  editSaveBtnText: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 13.5,
+    color: THEME.colors.textOnPrimary,
+    includeFontPadding: false
+  },
+  guestNotesLabel: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  guestNotesText: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  guestNotesEmptyText: {
+    color: THEME.colors.textMuted
+  },
+  stickyJoinBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 14,
+    paddingHorizontal: THEME.spatial.screenPaddingHorizontal,
+    paddingTop: 12,
+    backgroundColor: THEME.colors.card,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.cardBorder
+  },
+  stickyJoinPriceCol: {
+    gap: 2
+  },
+  stickyJoinEyebrow: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 9.5,
+    letterSpacing: 0.7,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
+  stickyJoinPrice: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 16,
+    color: THEME.colors.text,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
+  },
+  stickyJoinPriceUnit: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 11.5,
+    color: THEME.colors.textMuted
+  },
+  stickyJoinBtn: {
+    flex: 1,
+    maxWidth: 210,
+    height: 46,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 18
+  },
+  stickyJoinBtnText: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    fontSize: 13.5,
+    color: THEME.colors.textOnPrimary,
     includeFontPadding: false
   }
 });
