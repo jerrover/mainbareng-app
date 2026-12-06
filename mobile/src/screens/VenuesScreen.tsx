@@ -25,6 +25,11 @@ import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { api, ApiVenue } from '../services/api';
 import { supabase } from '../services/supabase';
 import {
+  ALL_VENUE_AREAS,
+  buildVenueAreaOptions,
+  extractVenueArea
+} from '../utils/venueAreas';
+import {
   calculateDistanceKm,
   formatDistance,
   openDeviceLocationSettings,
@@ -71,7 +76,9 @@ const ICON_PATHS = {
   verified: 'M12 2.5 15 4l3.4.6.6 3.4 1.5 3-1.5 3-.6 3.4-3.4.6-3 1.5-3-1.5-3.4-.6L5 14l-1.5-3L5 8l.6-3.4L9 4l3-1.5ZM8.5 11l2.5 2.5 4.5-4.5',
   star: 'm12 3 2.7 5.6 6.2.9-4.5 4.4 1 6.1-5.4-2.9L6.6 20l1-6.1-4.5-4.4 6.2-.9L12 3Z',
   arrow: 'M6 18 18 6M8 6h10v10',
-  chat: 'M20.5 11.5a8.5 8.5 0 0 1-12.2 7.7L4 20.5l1.3-4.3A8.5 8.5 0 1 1 20.5 11.5Z'
+  chat: 'M20.5 11.5a8.5 8.5 0 0 1-12.2 7.7L4 20.5l1.3-4.3A8.5 8.5 0 1 1 20.5 11.5Z',
+  chevronDown: 'm6 9 6 6 6-6',
+  check: 'M20 6 9 17l-5-5'
 } as const;
 
 function VenueIcon({ name, color = THEME.colors.textSecondary, size = 16 }: {
@@ -130,6 +137,8 @@ export default function VenuesScreen({ navigation }: Props) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [selectedFilter, setSelectedFilter] = useState<(typeof SPORT_FILTERS)[number]>('Semua');
+  const [selectedArea, setSelectedArea] = useState<string>(ALL_VENUE_AREAS);
+  const [isAreaPickerOpen, setIsAreaPickerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [facilityDetails, setFacilityDetails] = useState<{ venue: string; items: string[] } | null>(null);
@@ -259,26 +268,37 @@ export default function VenuesScreen({ navigation }: Props) {
     return map;
   }, [combinedVenues, userLocation]);
 
-  // Filtering & optional distance sorting
-  const filteredVenues = useMemo(() => {
-    const filtered = combinedVenues.filter((v) => {
-      // Filter kategori olahraga
+  const sportFilteredVenues = useMemo(() => {
+    return combinedVenues.filter((v) => {
       const acts = v.supported_activities?.map((a) => a.toLowerCase()) || [];
-      const matchesFilter =
+      return (
         selectedFilter === 'Semua' ||
         (selectedFilter === 'Futsal' && acts.some((a) => a.includes('futsal') || a.includes('soccer'))) ||
         (selectedFilter === 'Badminton' && acts.some((a) => a.includes('badminton'))) ||
-        (selectedFilter === 'Basket' && acts.some((a) => a.includes('basket')));
+        (selectedFilter === 'Basket' && acts.some((a) => a.includes('basket')))
+      );
+    });
+  }, [combinedVenues, selectedFilter]);
 
-      // Filter pencarian
-      const query = searchQuery.toLowerCase().trim();
+  const areaOptions = useMemo(
+    () => buildVenueAreaOptions(sportFilteredVenues),
+    [sportFilteredVenues]
+  );
+
+  // Filtering & optional distance sorting
+  const filteredVenues = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    const filtered = sportFilteredVenues.filter((v) => {
+      const matchesArea =
+        selectedArea === ALL_VENUE_AREAS || extractVenueArea(v) === selectedArea;
+
       const matchesSearch =
         !query ||
         v.name.toLowerCase().includes(query) ||
         v.address.toLowerCase().includes(query) ||
         v.city.toLowerCase().includes(query);
 
-      return matchesFilter && matchesSearch;
+      return matchesArea && matchesSearch;
     });
 
     if (!sortByNearest || !userLocation) {
@@ -290,7 +310,7 @@ export default function VenuesScreen({ navigation }: Props) {
       const distB = distanceById.get(b.id) ?? Number.POSITIVE_INFINITY;
       return distA - distB;
     });
-  }, [combinedVenues, selectedFilter, searchQuery, sortByNearest, userLocation, distanceById]);
+  }, [sportFilteredVenues, selectedArea, searchQuery, sortByNearest, userLocation, distanceById]);
 
   const loadNearbyOsmVenues = useCallback(async (coords: UserCoordinates) => {
     setIsLoadingNearby(true);
@@ -402,10 +422,37 @@ export default function VenuesScreen({ navigation }: Props) {
       <View style={styles.header}>
         <Text style={styles.headerTitle} accessibilityRole="header">Daftar Venue</Text>
         <View style={styles.regionRow}>
-          <View style={styles.region}>
-            <VenueIcon name="pin" size={14} color={THEME.colors.primary} />
-            <Text style={styles.regionText}>Jabodetabek</Text>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Filter lokasi area venue"
+            accessibilityState={{ expanded: isAreaPickerOpen }}
+            onPress={() => setIsAreaPickerOpen(true)}
+            style={({ pressed }) => [
+              styles.areaChip,
+              selectedArea !== ALL_VENUE_AREAS && styles.filterChipSelected,
+              pressed && styles.pressed
+            ]}
+          >
+            <VenueIcon
+              name="pin"
+              size={13}
+              color={selectedArea !== ALL_VENUE_AREAS ? THEME.colors.primary : THEME.colors.primary}
+            />
+            <Text
+              style={[
+                styles.areaChipLabel,
+                selectedArea !== ALL_VENUE_AREAS && styles.filterLabelSelected
+              ]}
+              numberOfLines={1}
+            >
+              {selectedArea === ALL_VENUE_AREAS ? 'Semua Lokasi' : selectedArea}
+            </Text>
+            <VenueIcon
+              name="chevronDown"
+              size={13}
+              color={selectedArea !== ALL_VENUE_AREAS ? THEME.colors.primary : THEME.colors.textMuted}
+            />
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Urutkan venue terdekat"
@@ -516,9 +563,22 @@ export default function VenuesScreen({ navigation }: Props) {
           !isLoading && !errorMessage ? (
             <View style={styles.resultCount}>
               <Text style={styles.resultCountText} accessibilityLiveRegion="polite">
-                {filteredVenues.length} venue{isLoadingNearby ? ' · mencari sekitar...' : ''}
+                {filteredVenues.length} venue
+                {selectedArea !== ALL_VENUE_AREAS ? ` · ${selectedArea}` : ''}
+                {isLoadingNearby ? ' · mencari sekitar...' : ''}
               </Text>
               <View style={styles.resultRule} />
+              {selectedArea !== ALL_VENUE_AREAS && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setSelectedArea(ALL_VENUE_AREAS);
+                    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                  }}
+                >
+                  <Text style={styles.resetAreaText}>Reset</Text>
+                </Pressable>
+              )}
             </View>
           ) : undefined
         }
@@ -546,6 +606,15 @@ export default function VenuesScreen({ navigation }: Props) {
             <View style={styles.catalogState}>
               <Text style={styles.emptyTitle} accessibilityRole="header">Venue belum ditemukan</Text>
               <Text style={styles.stateDescription}>Coba nama atau area lain, atau ubah filter olahraga.</Text>
+              {selectedArea !== ALL_VENUE_AREAS && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setSelectedArea(ALL_VENUE_AREAS)}
+                  style={({ pressed }) => [styles.retryButton, pressed && styles.createButtonPressed]}
+                >
+                  <Text style={styles.retryButtonText}>Tampilkan Semua Lokasi</Text>
+                </Pressable>
+              )}
             </View>
           )
         }
@@ -705,6 +774,79 @@ export default function VenuesScreen({ navigation }: Props) {
         </Modal>
       )}
 
+      <Modal
+        visible={isAreaPickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsAreaPickerOpen(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <Pressable
+            accessibilityLabel="Tutup pilihan lokasi"
+            style={StyleSheet.absoluteFill}
+            onPress={() => setIsAreaPickerOpen(false)}
+          />
+          <View
+            accessibilityViewIsModal
+            style={[styles.sheet, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}
+          >
+            <View style={styles.sheetHeader}>
+              <View>
+                <Text style={styles.sheetTitle}>Pilih Lokasi Venue</Text>
+                <Text style={styles.areaSheetSubtitle}>
+                  Menampilkan area yang tersedia saat ini
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Tutup pilihan lokasi"
+                style={styles.iconTarget}
+                onPress={() => setIsAreaPickerOpen(false)}
+              >
+                <VenueIcon name="close" />
+              </Pressable>
+            </View>
+            <ScrollView style={styles.areaSheetScroll} contentContainerStyle={styles.areaSheetList}>
+              {areaOptions.map((option) => {
+                const selected = selectedArea === option.value;
+                return (
+                  <Pressable
+                    key={option.value}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => {
+                      setSelectedArea(option.value);
+                      setIsAreaPickerOpen(false);
+                      listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                    }}
+                    style={({ pressed }) => [
+                      styles.areaOptionRow,
+                      selected && styles.areaOptionRowSelected,
+                      pressed && styles.pressed
+                    ]}
+                  >
+                    <View style={styles.areaOptionLeft}>
+                      <Text
+                        style={[
+                          styles.areaOptionLabel,
+                          selected && styles.areaOptionLabelSelected
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                      <Text style={styles.areaOptionCount}>{option.count} venue</Text>
+                    </View>
+                    {selected && (
+                      <VenueIcon name="check" size={16} color={THEME.colors.primary} />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       <CustomAlertModal
         visible={alertConfig.visible}
         type={alertConfig.type}
@@ -743,12 +885,82 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: GRID,
-    marginTop: GRID / 2
+    marginTop: GRID * 1.5
   },
   region: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6
+  },
+  areaChip: {
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 32,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: THEME.radius.full,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    backgroundColor: THEME.colors.cardElevated
+  },
+  areaChipLabel: {
+    ...THEME.typography.bodySmall,
+    fontFamily: THEME.typography.fonts.semiBold,
+    color: THEME.colors.text,
+    flexShrink: 1
+  },
+  resetAreaText: {
+    ...THEME.typography.bodySmall,
+    fontFamily: THEME.typography.fonts.bold,
+    color: THEME.colors.primary
+  },
+  areaSheetSubtitle: {
+    ...THEME.typography.caption,
+    color: THEME.colors.textMuted,
+    marginTop: 2
+  },
+  areaSheetScroll: {
+    maxHeight: 360,
+    marginTop: GRID * 1.5
+  },
+  areaSheetList: {
+    gap: 6
+  },
+  areaOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: THEME.radius.md,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder
+  },
+  areaOptionRowSelected: {
+    backgroundColor: THEME.colors.primaryMuted,
+    borderColor: THEME.colors.primaryBorder
+  },
+  areaOptionLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1
+  },
+  areaOptionLabel: {
+    ...THEME.typography.bodySmall,
+    fontFamily: THEME.typography.fonts.semiBold,
+    color: THEME.colors.text
+  },
+  areaOptionLabelSelected: {
+    color: THEME.colors.primary,
+    fontFamily: THEME.typography.fonts.bold
+  },
+  areaOptionCount: {
+    ...THEME.typography.caption,
+    color: THEME.colors.textMuted
   },
   nearestChip: {
     flexDirection: 'row',
