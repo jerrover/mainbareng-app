@@ -14,10 +14,29 @@ export const splitTeamsParamsSchema = z.object({
 
 export type SplitTeamsParams = z.infer<typeof splitTeamsParamsSchema>;
 
+export const createSessionSchema = z.object({
+  host_id: z.uuid(),
+  title: z.string().trim().min(1).max(50),
+  activity_type: z.string().trim().min(1).max(50),
+  session_category: z.enum(['sports', 'esports']).default('sports'),
+  session_mode: z.enum(['play_now', 'scheduled']).default('scheduled'),
+  venue_id: z.uuid().nullable().optional(),
+  custom_location: z.string().trim().max(255).nullable().optional(),
+  start_time: z.iso.datetime({ offset: true }),
+  duration_minutes: z.number().int().positive().max(2_147_483_647).default(60),
+  max_slots: z.number().int().min(2).max(20),
+  min_credit_score: z.number().int().min(0).max(100).default(70),
+  team_format: z.enum(['free_for_all', '2_teams']).default('2_teams'),
+  estimated_cost_total: z.number().int().min(0).max(2_147_483_647).default(0)
+});
+
+export const joinSessionSchema = z.object({
+  session_id: z.uuid(),
+  user_id: z.uuid()
+});
+
 // Zod Schema untuk pembatalan / leave slot sesi (FR-05, FR-06)
-export const leaveSessionSchema = z.object({
-  session_id: z.string().uuid({ message: 'session_id harus berupa format UUID yang valid.' }),
-  user_id: z.string().uuid({ message: 'user_id harus berupa format UUID yang valid.' }),
+export const leaveSessionSchema = joinSessionSchema.extend({
   reason: z.string().max(200, { message: 'Alasan maksimal 200 karakter.' }).nullable().optional()
 });
 

@@ -22,6 +22,7 @@ import RatingModal from '../components/RatingModal';
 import PlayerCard from '../components/PlayerCard';
 import PlayerProfileSheet from '../components/PlayerProfileSheet';
 import LobbyHeroHeader from '../components/LobbyHeroHeader';
+import { getCostPerPlayer } from '../utils/sessionPricing';
 import SessionChatView from '../components/SessionChatView';
 import StatusBadge from '../components/StatusBadge';
 import {
@@ -436,9 +437,8 @@ export default function LobbyScreen({ route, navigation }: Props) {
 
   // Dynamic values
   const totalSlots = currentSession?.max_slots || 10;
-  const venueTotalCost = currentSession?.estimated_cost_total || 300000;
-  const currentCostPerPlayer = Math.round(venueTotalCost / Math.max(participants.length, 1));
-  const fullTargetCostPerPlayer = Math.round(venueTotalCost / totalSlots);
+  const venueTotalCost = currentSession?.estimated_cost_total ?? 0;
+  const fullTargetCostPerPlayer = getCostPerPlayer(venueTotalCost, totalSlots);
 
   const filteredParticipants = useMemo(() => {
     if (activeTeamTab === 'all') return participants;
@@ -784,7 +784,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
       : '';
     const costText =
       fullTargetCostPerPlayer > 0
-        ? `Patungan: Rp ${fullTargetCostPerPlayer.toLocaleString('id-ID')} / orang`
+        ? `Patungan: IDR ${fullTargetCostPerPlayer.toLocaleString('id-ID')} / orang`
         : 'Patungan: Gratis';
     const slotText =
       emptySlotNumbers.length > 0
@@ -906,7 +906,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
   }, [sessionReceipts]);
 
   const myReceipt = user?.id ? receiptsByUser.get(user.id) : undefined;
-  const hasPaidCost = (currentSession?.estimated_cost_total ?? 0) > 0;
+  const hasPaidCost = venueTotalCost > 0;
 
   const handleUploadReceipt = async (source: ReceiptPickSource) => {
     if (!currentSession?.id || !user?.id || isUploadingReceipt) return;
@@ -1288,7 +1288,6 @@ export default function LobbyScreen({ route, navigation }: Props) {
           remainingStr={kickoffInfo.remainingStr}
           venueTitle={venueTitle}
           minCreditScore={currentSession?.min_credit_score ?? 70}
-          fullTargetCostPerPlayer={fullTargetCostPerPlayer}
           venueTotalCost={venueTotalCost}
           filledSlots={participants.length}
           totalSlots={totalSlots}
@@ -1750,7 +1749,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                       <View style={styles.paymentTitleCol}>
                         <Text style={styles.paymentEyebrow}>PATUNGAN SESI</Text>
                         <Text style={styles.paymentAmount}>
-                          Rp {fullTargetCostPerPlayer.toLocaleString('id-ID')}
+                          IDR {fullTargetCostPerPlayer.toLocaleString('id-ID')}
                           <Text style={styles.paymentAmountUnit}> / orang</Text>
                         </Text>
                       </View>

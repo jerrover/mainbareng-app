@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import CustomButton from '../components/CustomButton';
+import MainBarengLogo from '../components/MainBarengLogo';
 import { RootStackParamList } from '../navigation/types';
 import { THEME } from '../theme';
 
@@ -214,12 +215,7 @@ export default function WelcomeScreen({ navigation }: Props) {
           ]}
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.brand} accessible accessibilityLabel="MainBareng">
-            <View style={styles.brandMark}>
-              <Text style={styles.brandInitial}>M</Text>
-            </View>
-            <Text style={styles.brandName}>MainBareng</Text>
-          </View>
+          <MainBarengLogo />
 
           <Text accessibilityRole="header" style={styles.heading}>
             Selamat Datang di MainBareng!
@@ -308,32 +304,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: GRID * 1.5,
     paddingBottom: GRID * 3
-  },
-  brand: {
-    minHeight: THEME.components.buttonPrimary.height,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: GRID
-  },
-  brandMark: {
-    width: 30,
-    height: 30,
-    borderRadius: THEME.radius.sm,
-    borderTopRightRadius: THEME.radius.xs,
-    borderBottomLeftRadius: THEME.radius.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: THEME.colors.primary
-  },
-  brandInitial: {
-    ...THEME.typography.h3,
-    color: THEME.colors.textOnPrimary
-  },
-  brandName: {
-    ...THEME.typography.cardTitle,
-    fontFamily: THEME.typography.fonts.extraBold,
-    letterSpacing: -0.6,
-    color: THEME.colors.text
   },
   heading: {
     ...THEME.typography.h1,

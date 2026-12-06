@@ -23,6 +23,7 @@ import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { useAuthStore } from '../store/authStore';
 import { supabase } from '../services/supabase';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
+import MainBarengLogo from '../components/MainBarengLogo';
 import SettingsSheet from '../components/SettingsSheet';
 import RadarChart from '../components/RadarChart';
 import { api, ApiAnonymousReview, ApiCreditTransaction, ApiOvrProfile } from '../services/api';
@@ -514,9 +515,7 @@ export default function ProfileScreen({ navigation }: Props) {
         >
           <View style={styles.topBar}>
             <View style={styles.brandLeft}>
-              <Text style={styles.brandWordmark}>
-                mabar<Text style={styles.brandDot}>.</Text>
-              </Text>
+              <MainBarengLogo compact />
               <View style={styles.topBarDivider} />
               <Text style={styles.pageCrumb}>Profil</Text>
             </View>
@@ -567,9 +566,7 @@ export default function ProfileScreen({ navigation }: Props) {
         {/* Top Bar matching ExploreScreen */}
         <View style={styles.topBar}>
           <View style={styles.brandLeft}>
-            <Text style={styles.brandWordmark}>
-              mabar<Text style={styles.brandDot}>.</Text>
-            </Text>
+            <MainBarengLogo compact />
             <View style={styles.topBarDivider} />
             <Text style={styles.pageCrumb}>Profil</Text>
           </View>
@@ -1237,16 +1234,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10
-  },
-  brandWordmark: {
-    fontFamily: THEME.typography.fonts.extraBold,
-    fontSize: 22,
-    color: THEME.colors.text,
-    letterSpacing: -0.6,
-    includeFontPadding: false
-  },
-  brandDot: {
-    color: THEME.colors.primary
   },
   topBarDivider: {
     width: 1,

@@ -14,11 +14,13 @@ import {
 } from 'react-native';
 import Svg, { Path, Circle, Line, Polyline, Rect } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import MainBarengLogo from '../components/MainBarengLogo';
 import { THEME } from '../theme';
 import { MainTabScreenProps } from '../navigation/types';
 import { api, ApiSession } from '../services/api';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
+import { formatSessionPrice } from '../utils/sessionPricing';
 
 type Props = MainTabScreenProps<'Explore'>;
 
@@ -100,14 +102,6 @@ function getSportTheme(activityType: string = ''): { hex: string; textHex: strin
   return { hex: THEME.colors.primary, textHex: THEME.colors.primary };
 }
 
-function formatShortPrice(totalCost: number | null | undefined, slots: number): { isFree: boolean; numStr: string } {
-  if (!totalCost || totalCost <= 0) return { isFree: true, numStr: 'Gratis' };
-  const perPerson = Math.round(totalCost / Math.max(slots, 1));
-  if (perPerson >= 1000) {
-    return { isFree: false, numStr: `${Math.round(perPerson / 1000)}` };
-  }
-  return { isFree: false, numStr: `${perPerson}` };
-}
 
 function isSameCalendarDay(a: Date, b: Date): boolean {
   return (
@@ -529,26 +523,34 @@ export default function ExploreScreen({ navigation }: Props) {
     });
   };
 
+  const stackLocation = screenWidth < 390;
+  const locationButton = (
+    <TouchableOpacity
+      activeOpacity={0.7}
+      style={styles.locationTrigger}
+      onPress={() => fetchSessionsData(true)}
+      accessibilityRole="button"
+      accessibilityLabel="Tangerang"
+    >
+      <MapPinIcon color={THEME.colors.primary} size={13} />
+      <Text style={styles.locationText} numberOfLines={1}>Tangerang</Text>
+      <ChevronDownIcon color={THEME.colors.textMuted} size={12} />
+    </TouchableOpacity>
+  );
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* 1. GROUNDED 1-ROW NATIVE MOBILE TOP BAR + COLLAPSIBLE SEARCH */}
       <View style={styles.topBarWrapper}>
         <View style={styles.topBarRow}>
-          {/* Left: mabar. + hairline + Tangerang */}
           <View style={styles.topBarLeft}>
-            <Text style={styles.brandWordmark}>
-              mabar<Text style={styles.brandDot}>.</Text>
-            </Text>
-            <View style={styles.topBarDivider} />
-            <TouchableOpacity
-              activeOpacity={0.7}
-              style={styles.locationTrigger}
-              onPress={() => fetchSessionsData(true)}
-            >
-              <MapPinIcon color={THEME.colors.primary} size={13} />
-              <Text style={styles.locationText}>Tangerang</Text>
-              <ChevronDownIcon color={THEME.colors.textMuted} size={12} />
-            </TouchableOpacity>
+            <MainBarengLogo compact />
+            {!stackLocation && (
+              <>
+                <View style={styles.topBarDivider} />
+                {locationButton}
+              </>
+            )}
           </View>
 
           {/* Right: Search Toggle + Shield Score + Avatar */}
@@ -580,6 +582,8 @@ export default function ExploreScreen({ navigation }: Props) {
             </View>
           </View>
         </View>
+
+        {stackLocation && <View style={styles.locationRow}>{locationButton}</View>}
 
         {searchOpen && (
           <View style={styles.collapsibleSearchBox}>
@@ -701,7 +705,7 @@ export default function ExploreScreen({ navigation }: Props) {
                     const timeStr = formatTimeHHMM(s.start_time);
                     const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
                     const stats = getSlotStats(s);
-                    const price = formatShortPrice(s.estimated_cost_total, stats.total);
+                    const price = formatSessionPrice(s.estimated_cost_total, stats.total);
 
                     return (
                       <TouchableOpacity
@@ -844,7 +848,7 @@ export default function ExploreScreen({ navigation }: Props) {
                                 { color: THEME.colors.textOnPrimary }
                               ]}
                             >
-                              {price.isFree ? 'Gratis' : `IDR ${price.numStr}k`}
+                              {price.label}
                             </Text>
                           </View>
                         </View>
@@ -935,7 +939,7 @@ export default function ExploreScreen({ navigation }: Props) {
           const timeStr = formatTimeHHMM(s.start_time);
           const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
           const stats = getSlotStats(s);
-          const price = formatShortPrice(s.estimated_cost_total, stats.total);
+          const price = formatSessionPrice(s.estimated_cost_total, stats.total);
           const isLastPlayer = stats.remaining === 1;
           const st = getSportTheme(s.activity_type);
           const pipCount = Math.min(stats.total, 14);
@@ -1016,7 +1020,7 @@ export default function ExploreScreen({ navigation }: Props) {
                         Gratis
                       </Text>
                     ) : (
-                      <Text style={styles.todayPriceNum}>IDR {price.numStr}k</Text>
+                      <Text style={styles.todayPriceNum}>{price.label}</Text>
                     )}
                   </View>
                 </View>
@@ -1038,7 +1042,7 @@ export default function ExploreScreen({ navigation }: Props) {
                   const timeStr = formatTimeHHMM(s.start_time);
                   const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
                   const stats = getSlotStats(s);
-                  const price = formatShortPrice(s.estimated_cost_total, stats.total);
+                  const price = formatSessionPrice(s.estimated_cost_total, stats.total);
                   const st = getSportTheme(s.activity_type);
 
                   return (
@@ -1078,7 +1082,7 @@ export default function ExploreScreen({ navigation }: Props) {
                             price.isFree && { color: st.textHex }
                           ]}
                         >
-                          {price.isFree ? 'Gratis' : `IDR ${price.numStr}k`}
+                          {price.label}
                         </Text>
                       </View>
                     </TouchableOpacity>
@@ -1118,37 +1122,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between'
   },
   topBarLeft: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center'
-  },
-  brandWordmark: {
-    fontFamily: THEME.typography.fonts.extraBold,
-    fontSize: 20,
-    color: THEME.colors.text,
-    letterSpacing: -0.8,
-    includeFontPadding: false
-  },
-  brandDot: {
-    color: THEME.colors.primary
   },
   topBarDivider: {
     width: 1,
     height: 16,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    marginHorizontal: 10
+    backgroundColor: THEME.colors.border,
+    marginHorizontal: THEME.spatial.gridUnit * 0.75
+  },
+  locationRow: {
+    alignItems: 'flex-start',
+    marginTop: THEME.spatial.gridUnit * 0.5
   },
   locationTrigger: {
+    flexShrink: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4
   },
   locationText: {
+    flexShrink: 1,
     fontFamily: THEME.typography.fonts.medium,
     fontSize: 13,
     color: THEME.colors.textSecondary,
     includeFontPadding: false
   },
   topBarRight: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10

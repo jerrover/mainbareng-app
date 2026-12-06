@@ -262,7 +262,7 @@ export default function AuthScreen({ route, navigation }: Props) {
 
               <AuthField
                 label="Email"
-                placeholder="nama@example.com"
+                placeholder="Masukkan email anda"
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -274,7 +274,7 @@ export default function AuthScreen({ route, navigation }: Props) {
 
               <AuthField
                 label="Kata sandi"
-                placeholder="Minimal 6 karakter"
+                placeholder="Ketik kata sandi anda"
                 autoCapitalize="none"
                 autoCorrect={false}
                 autoComplete={isSignUp ? 'new-password' : 'current-password'}
