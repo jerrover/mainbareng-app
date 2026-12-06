@@ -20,6 +20,11 @@ import { BentoCard, CustomButton, InputForm, QuotaPips, StatusBadge } from '../c
 import { api, ApiVenue } from '../services/api';
 import { openDeviceLocationSettings, requestUserLocation, reverseGeocodeLabel } from '../services/location';
 import { useAuthStore } from '../store/authStore';
+import {
+  ALL_VENUE_AREAS,
+  buildVenueAreaOptions,
+  extractVenueArea
+} from '../utils/venueAreas';
 
 type Props = MainTabScreenProps<'Create'>;
 
@@ -322,6 +327,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const [isVenueSheetOpen, setIsVenueSheetOpen] = useState(false);
   const [venueSearch, setVenueSearch] = useState('');
   const [venueFilterSportOnly, setVenueFilterSportOnly] = useState(true);
+  const [venueFilterArea, setVenueFilterArea] = useState<string>(ALL_VENUE_AREAS);
 
   // Step 1: Info & Format State
   const [title, setTitle] = useState('');
@@ -569,21 +575,34 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     : selectedVenue?.name || 'Venue Lapangan';
 
   // Filtered venues for bottom sheet
-  const filteredVenues = useMemo(() => {
-    const q = venueSearch.trim().toLowerCase();
+  const sportScopedVenues = useMemo(() => {
     return venuesList.filter((v) => {
-      const matchesSport =
+      return (
         !venueFilterSportOnly ||
         sport === 'MLBB' ||
-        v.supported_activities?.some((a) => a.toLowerCase().includes(sport.toLowerCase()));
+        v.supported_activities?.some((a) => a.toLowerCase().includes(sport.toLowerCase()))
+      );
+    });
+  }, [venuesList, venueFilterSportOnly, sport]);
+
+  const venueAreaOptions = useMemo(
+    () => buildVenueAreaOptions(sportScopedVenues),
+    [sportScopedVenues]
+  );
+
+  const filteredVenues = useMemo(() => {
+    const q = venueSearch.trim().toLowerCase();
+    return sportScopedVenues.filter((v) => {
+      const matchesArea =
+        venueFilterArea === ALL_VENUE_AREAS || extractVenueArea(v) === venueFilterArea;
       const matchesSearch =
         !q ||
         v.name.toLowerCase().includes(q) ||
         v.address.toLowerCase().includes(q) ||
         v.city.toLowerCase().includes(q);
-      return matchesSport && matchesSearch;
+      return matchesArea && matchesSearch;
     });
-  }, [venuesList, venueFilterSportOnly, sport, venueSearch]);
+  }, [sportScopedVenues, venueFilterArea, venueSearch]);
 
   // Handle venue selection
   const handleSelectVenue = (venue: ApiVenue) => {
@@ -1830,16 +1849,60 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
               </TouchableOpacity>
             </View>
 
+            {/* Area / Kecamatan Filter Chips */}
+            {venueAreaOptions.length > 1 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.sheetAreaScroll}
+                contentContainerStyle={styles.sheetAreaRow}
+              >
+                {venueAreaOptions.map((areaOpt) => {
+                  const active = venueFilterArea === areaOpt.value;
+                  return (
+                    <TouchableOpacity
+                      key={areaOpt.value}
+                      style={[
+                        styles.sheetAreaChip,
+                        active && styles.sheetAreaChipActive
+                      ]}
+                      activeOpacity={0.8}
+                      onPress={() => setVenueFilterArea(areaOpt.value)}
+                    >
+                      <Text
+                        style={[
+                          styles.sheetAreaChipText,
+                          active && styles.sheetAreaChipTextActive
+                        ]}
+                      >
+                        {areaOpt.label} ({areaOpt.count})
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+
             <ScrollView style={styles.sheetList} showsVerticalScrollIndicator={false}>
               {filteredVenues.length === 0 ? (
                 <View style={styles.sheetEmpty}>
                   <Text style={styles.sheetEmptyText}>
                     Tidak ada venue yang cocok. Coba tampilkan semua venue atau pakai lokasi kustom.
                   </Text>
+                  {venueFilterArea !== ALL_VENUE_AREAS && (
+                    <TouchableOpacity
+                      style={styles.sheetResetAreaBtn}
+                      activeOpacity={0.8}
+                      onPress={() => setVenueFilterArea(ALL_VENUE_AREAS)}
+                    >
+                      <Text style={styles.sheetResetAreaText}>Reset Filter Area</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
               ) : (
                 filteredVenues.map((v) => {
                   const isSelected = !isCustomVenue && selectedVenueId === v.id;
+                  const areaLabel = extractVenueArea(v);
                   return (
                     <TouchableOpacity
                       key={v.id}
@@ -1861,7 +1924,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                           {v.name}
                         </Text>
                         <Text style={styles.sheetVenueAddress} numberOfLines={1}>
-                          {v.address}
+                          {areaLabel} · {v.address}
                         </Text>
                         <Text
                           style={[
@@ -2750,7 +2813,53 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    marginBottom: 8
+  },
+  sheetAreaScroll: {
+    flexGrow: 0,
     marginBottom: 12
+  },
+  sheetAreaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7
+  },
+  sheetAreaChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.background,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder
+  },
+  sheetAreaChipActive: {
+    backgroundColor: THEME.colors.primarySoft,
+    borderColor: THEME.colors.primaryBorder
+  },
+  sheetAreaChipText: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 11,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  sheetAreaChipTextActive: {
+    fontFamily: THEME.typography.fonts.bold,
+    color: THEME.colors.primary
+  },
+  sheetResetAreaBtn: {
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder
+  },
+  sheetResetAreaText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11.5,
+    color: THEME.colors.primary,
+    includeFontPadding: false
   },
   sheetFilterChip: {
     paddingHorizontal: 12,
