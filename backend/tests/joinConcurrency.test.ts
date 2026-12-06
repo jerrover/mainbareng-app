@@ -26,7 +26,8 @@ jest.mock('../src/db/supabase', () => {
   return {
     supabase: {
       from: jest.fn(),
-      rpc: jest.fn()
+      rpc: jest.fn(),
+      auth: { getUser: jest.fn(async (token: string) => ({ data: { user: { id: token } }, error: null })) }
     }
   };
 });
@@ -74,7 +75,7 @@ describe('POST /api/sessions/join - Concurrency (FR-05, NFR-01)', () => {
       userIds.map((userId) =>
         app.request('/api/sessions/join', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
           body: JSON.stringify({ session_id: sessionId, user_id: userId })
         })
       )
@@ -118,7 +119,7 @@ describe('POST /api/sessions/join - Concurrency (FR-05, NFR-01)', () => {
 
     const res = await app.request('/api/sessions/join', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer 00000000-0000-4000-8000-000000000099' },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: '00000000-0000-4000-8000-000000000099'
@@ -134,7 +135,7 @@ describe('POST /api/sessions/join - Concurrency (FR-05, NFR-01)', () => {
   it('should return 400 without calling RPC when session_id or user_id is missing', async () => {
     const res = await app.request('/api/sessions/join', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer 00000000-0000-4000-8000-000000000099' },
       body: JSON.stringify({ session_id: sessionId })
     });
 
@@ -150,7 +151,7 @@ describe('POST /api/sessions/join - Concurrency (FR-05, NFR-01)', () => {
 
     const res = await app.request('/api/sessions/join', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer 00000000-0000-4000-8000-000000000099' },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: '00000000-0000-4000-8000-000000000099'

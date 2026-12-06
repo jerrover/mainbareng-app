@@ -15,7 +15,7 @@ Aplikasi pencarian rekan main dan reservasi slot aktivitas olahraga (Sports) dan
 
 ## 🛠️ Tech Stack Baseline
 - **Language:** TypeScript 100% (Strict mode across mobile & backend)
-- **Mobile Client:** React Native (Expo Managed Workflow SDK 57) + TypeScript (`.tsx`)
+- **Mobile Client:** React Native 0.88 (Expo SDK 58) + TypeScript (`.tsx`)
 - **Backend / API Service:** Node.js / Hono (TypeScript `.ts` + `tsx` runtime)
 - **Database & Auth:** Supabase PostgreSQL with Row Level Security (RLS) & Atomic Locking Function
 - **Reputation Engine:** Dual-axis reputation system (Credit Score & Activity Skill Rating)
@@ -28,3 +28,11 @@ Aplikasi pencarian rekan main dan reservasi slot aktivitas olahraga (Sports) dan
 - **Discovery & Matching:** FR-04 (Play Now & Scheduled), FR-07 (Balanced Team Splitter)
 - **Reputation & Review:** FR-08, FR-09, FR-10 (Credit Score), FR-11 (Skill Rating)
 - **Utilities & Safety:** FR-12 (Split-Bill Estimator), FR-13 (Venue Catalog), FR-14 (Moderation), FR-15 (Notifications)
+
+## Menjalankan proyek
+
+Siapkan `.env` backend dan mobile dari masing-masing `.env.example`, lalu ikuti [urutan migrasi dan setup lokal](DEPLOYMENT.md#4-setup-basis-data--eksekusi-migrasi-supabase).
+
+- Backend, dari `backend/`: `npm ci`, lalu `npm run dev`.
+- Mobile, dari `mobile/`: `npm ci`, lalu `npx expo start`. Tambahkan `--web` untuk browser.
+- Verifikasi: `npm run typecheck` di kedua direktori dan `npm test` di `backend/`.

@@ -20,6 +20,7 @@ import { useReviewBadgeStore } from '../store/reviewBadgeStore';
 import { useChatUnreadStore } from '../store/chatUnreadStore';
 import { api, ApiSession } from '../services/api';
 import { syncSessionReminders } from '../services/notifications';
+import { formatSessionPrice } from '../utils/sessionPricing';
 
 type Props = MainTabScreenProps<'MySessions'>;
 type TabSegment = 'active' | 'history';
@@ -202,14 +203,6 @@ function getSportTheme(activityType: string = ''): {
   };
 }
 
-function formatShortPrice(totalCost: number | null | undefined, slots: number): string {
-  if (!totalCost || totalCost <= 0) return 'Gratis';
-  const perPerson = Math.round(totalCost / Math.max(slots, 1));
-  if (perPerson >= 1000) {
-    return `IDR ${Math.round(perPerson / 1000)}k`;
-  }
-  return `IDR ${perPerson}`;
-}
 
 // --- MONOCHROME VECTOR ICONS ---
 function RefreshIcon({ color, size = 16 }: { color: string; size?: number }) {
@@ -545,7 +538,7 @@ export default function MySessionsScreen({ navigation }: Props) {
     const venueName = session.venues?.name || session.custom_location || 'Venue Mabar';
     const totalSlots = session.max_slots || 10;
     const filledSlots = session.participantCount;
-    const priceStr = formatShortPrice(session.estimated_cost_total, totalSlots);
+    const { label: priceStr } = formatSessionPrice(session.estimated_cost_total, totalSlots);
     const unreadCount = unreadBySession[session.id] || 0;
 
     return (

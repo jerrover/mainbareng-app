@@ -10,7 +10,7 @@ Sistem Mabar (MainBareng) mengadopsi arsitektur terdistribusi berbasis cloud yan
 
 ```
 [ Mobile Client (Android/iOS) ]
-       │ Expo SDK 52 / React Native
+       │ Expo SDK 58 / React Native
        │ Standalone APK via EAS Build
        ▼
 [ Cloudflare / Vercel Edge CDN ]
@@ -29,7 +29,7 @@ Sistem Mabar (MainBareng) mengadopsi arsitektur terdistribusi berbasis cloud yan
 
 ### Komponen Utama Sistem
 1. **Backend Service (`./backend`):** Framework Hono v4 berjalan di atas Node.js 22 LTS, dideploy secara serverless ke Vercel dengan rewrites terpusat.
-2. **Mobile Application (`./mobile`):** React Native v0.76 & Expo SDK 52 dengan navigasi React Navigation v7, state management Zustand, tema Langui Fusion, dan build profil EAS.
+2. **Mobile Application (`./mobile`):** React Native 0.88 dan Expo SDK 58 dengan React Navigation v7, Zustand, tema Langui Fusion, dan profil build EAS.
 3. **Database & Auth (Supabase):** PostgreSQL dengan stored procedures atomik untuk mencegah *race condition* rebutan slot (`join_session_atomic`) dan perhitungan skor kredit sportifitas.
 
 ---
@@ -38,7 +38,7 @@ Sistem Mabar (MainBareng) mengadopsi arsitektur terdistribusi berbasis cloud yan
 
 Sebelum memulai instalasi, pastikan lingkungan pengembang memenuhi spesifikasi berikut:
 
-* **Node.js:** Versi 22.x LTS (`node -v` $\ge$ 22.0.0)
+* **Node.js:** Gunakan 22 LTS mulai 22.13 atau 24 LTS mulai 24.3 untuk memenuhi batas versi Expo SDK 58.
 * **Package Manager:** npm versi 10.x ke atas (`npm -v`)
 * **Git:** Versi 2.40+ (`git -v`)
 * **CLI Tambahan (Opsional untuk deployment produksi):**
@@ -58,17 +58,12 @@ Salin dari template `./backend/.env.example`:
 ```ini
 # Port lokal untuk pengujian server mandiri
 PORT=3001
+NODE_ENV=development
 
 # Supabase Production / Staging Project Credentials
 SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-
-# JWT Secret untuk validasi token lokal (bila tidak melalui Supabase Auth gateway)
-JWT_SECRET=super-secret-mabar-jwt-key-2026
-
-# Tesseract OCR Cache Directory (Opsional)
-TESSDATA_PREFIX=./
+SUPABASE_ANON_KEY=your-anon-key
+SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 ```
 
 | Variabel | Deskripsi | Sifat |
@@ -77,7 +72,7 @@ TESSDATA_PREFIX=./
 | `SUPABASE_URL` | Endpoint HTTPS REST instance Supabase | **Wajib** |
 | `SUPABASE_ANON_KEY` | Public client key dengan hak akses terikat PostgreSQL RLS | **Wajib** |
 | `SUPABASE_SERVICE_ROLE_KEY` | Administrative secret key untuk bypass RLS (backend engine only) | **Wajib** |
-| `JWT_SECRET` | Secret signatur JWT autentikasi lokal | **Wajib** |
+| `NODE_ENV` | Set `development` untuk server dev dan `test` untuk Jest | Opsional |
 
 ### B. Konfigurasi Mobile App (`./mobile/.env`)
 Salin dari template `./mobile/.env.example`:
@@ -88,11 +83,11 @@ EXPO_PUBLIC_API_URL=https://mainbareng-app.vercel.app
 
 # Supabase Client Credentials
 EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
-EXPO_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+EXPO_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
 ```
 
 > [!NOTE]
-> Pada Expo SDK 52, variabel environment yang diakses di runtime seluler wajib diawali dengan prefiks `EXPO_PUBLIC_`.
+> Expo menyertakan `EXPO_PUBLIC_*` di bundle client. Gunakan hanya URL dan key publik di mobile. Untuk HP fisik yang mengakses server lokal, gunakan alamat LAN yang dapat dijangkau HP. Gunakan HTTPS staging untuk APK release dengan cleartext dinonaktifkan.
 
 ---
 
@@ -103,20 +98,16 @@ Basis data Mabar membutuhkan fungsi transaksional PostgreSQL untuk menangani pro
 ### Langkah Eksekusi Migrasi SQL
 Buka SQL Editor pada Supabase Dashboard (`https://supabase.com/dashboard/project/<project-ref>/sql`), lalu jalankan berkas SQL sesuai urutan berikut:
 
-1. **Inisialisasi Skema & Tabel Inti (`backend/src/db/schema.sql` atau `001_initial_schema.sql`):**
-   * Membuat 11 tabel relasional: `users`, `venues`, `sessions`, `session_participants`, `activities`, `credit_transactions`, `peer_reviews`, dsb.
-   * Menetapkan indeks performa pencarian `idx_sessions_kickoff`, `idx_venues_city`.
-2. **Atomic Slot Locking (`backend/src/db/migrations/002_atomic_slot_locking.sql`):**
-   * Mendaftarkan stored procedure `join_session_atomic` dengan row lock `FOR UPDATE` untuk memitigasi *race condition* (NFR-01).
-3. **Peer Review & Mutasi Skor Kredit (`backend/src/db/migrations/003_peer_reviews_atomic.sql`):**
-   * Membuat tabel `peer_reviews`, constraints review tunggal per pasangan pemain, dan trigger otomatis pembaruan rata-rata bintang serta skor kredit.
+Untuk project baru, jalankan setiap file dari [`backend/src/db/migrations`](backend/src/db/migrations) secara berurutan berdasarkan nama lengkap, mulai dari `001_baseline_schema.sql` hingga `009_session_mutation_guards.sql`. Jalankan kedua file dengan prefiks `006`. Untuk project yang sudah berjalan, cocokkan daftar migrasi terapan dan bawa hanya migrasi yang masih tertunda.
+
+Migrasi `009` menambahkan transaksi create beserta slot host dan membatasi eksekusi RPC ke service role. Urutan rilis adalah migrasi → backend → aplikasi. Verifikasi pasangan backend dan DB di staging sebelum mengalihkan traffic.
 
 ### Menjalankan Seeding Data Awal
-Untuk mengisi katalog 5 venue resmi area Tangerang (GOR Candra Wijaya, Cakra Futsal, King Kong Mini Soccer, Champion Court, MSports BSD) dan 11 sesi mabar awal:
+Untuk mengisi atau menyelaraskan katalog venue, arahkan `.env` backend ke project yang dituju dan jalankan:
 
 ```bash
 cd backend
-npm run db:seed
+npm run seed
 ```
 
 ---
@@ -129,7 +120,7 @@ npm run db:seed
 cd backend
 
 # 2. Pasang seluruh dependensi library
-npm install
+npm ci
 
 # 3. Jalankan pengujian unit & verifikasi tipe
 npm run typecheck
@@ -150,13 +141,13 @@ curl http://localhost:3001/health
 cd mobile
 
 # 2. Pasang dependensi
-npm install
+npm ci
 
 # 3. Jalankan typecheck
 npm run typecheck
 
 # 4. Jalankan Expo bundler
-npm start
+npx expo start
 ```
 * Tekan `a` untuk membuka di Android Emulator.
 * Tekan `w` untuk membuka di Web browser.
@@ -270,8 +261,8 @@ curl -s https://mainbareng-app.vercel.app/api/sessions | jq '.data | length'
 # 4. Uji Verifikasi Gatekeeper Bukti Transfer (Negative Test: Image Kosong)
 curl -s -X POST https://mainbareng-app.vercel.app/api/receipts/verify \
   -H "Content-Type: application/json" \
-  -d '{"image_base64": ""}' | jq .
-# Expected HTTP 400: {"success":false,"error":"Payload image_base64 wajib diisi"}
+  -d '{}' | jq .
+# Expected HTTP 400 dengan success=false dan error=VALIDATION_ERROR.
 ```
 
 ---

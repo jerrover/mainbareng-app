@@ -13,6 +13,8 @@ import {
   ParticipantRecord,
   ReviewTargetItem,
   SessionLifecycleStatus,
+  createSessionSchema,
+  joinSessionSchema,
   leaveSessionSchema,
   reviewTargetsQuerySchema,
   sessionUuidParamSchema,
@@ -163,87 +165,62 @@ sessionRouter.get('/pending-reviews-count', authMiddleware, async (c) => {
 });
 
 // POST /api/sessions/create - Create Session (FR-03)
-sessionRouter.post('/create', async (c) => {
+sessionRouter.post('/create', authMiddleware, async (c) => {
+  const parsed = createSessionSchema.safeParse(await c.req.json<unknown>().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ success: false, message: 'Data pembuatan sesi tidak valid.' }, 400);
+  }
+
+  const userId = c.get('user').id;
+  if (parsed.data.host_id !== userId) {
+    return c.json({ success: false, message: 'Host harus menggunakan akun yang sedang masuk.' }, 403);
+  }
+
   try {
-    const body = await c.req.json();
-    const {
-      host_id,
-      title,
-      activity_type,
-      session_category,
-      session_mode,
-      venue_id,
-      custom_location,
-      start_time,
-      duration_minutes,
-      max_slots,
-      min_credit_score,
-      team_format,
-      estimated_cost_total
-    } = body;
-
-    if (!host_id || !title || !activity_type || !max_slots || !start_time) {
-      return c.json({ success: false, message: 'Missing required session parameters' }, 400);
-    }
-
     const { data, error } = await supabase
-      .from('sessions')
-      .insert([
-        {
-          host_id,
-          title,
-          activity_type,
-          session_category: session_category || 'sports',
-          session_mode: session_mode || 'scheduled',
-          venue_id: venue_id || null,
-          custom_location,
-          start_time,
-          duration_minutes:
-            typeof duration_minutes === 'number' && duration_minutes > 0 ? duration_minutes : 60,
-          max_slots,
-          min_credit_score: min_credit_score || 70,
-          team_format: team_format || '2_teams',
-          estimated_cost_total: estimated_cost_total || 0,
-          status: 'OPEN'
-        }
-      ])
-      .select()
+      .rpc('create_session_with_host', { p_session: { ...parsed.data, host_id: userId } })
       .single();
-
     if (error) throw error;
 
     return c.json({ success: true, data });
-  } catch (err: any) {
-    return c.json({ success: false, error: err.message }, 500);
+  } catch {
+    console.error('[sessions] Pembuatan sesi gagal.');
+    return c.json({ success: false, message: 'Gagal membuat sesi. Coba lagi.' }, 500);
   }
 });
 
 // POST /api/sessions/join - Atomic Lock Join (FR-05, FR-06)
-sessionRouter.post('/join', async (c) => {
+sessionRouter.post('/join', authMiddleware, async (c) => {
+  const parsed = joinSessionSchema.safeParse(await c.req.json<unknown>().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ success: false, message: 'Data gabung sesi tidak valid.' }, 400);
+  }
+
+  const userId = c.get('user').id;
+  const { session_id, user_id } = parsed.data;
+  if (user_id !== userId) {
+    return c.json({ success: false, message: 'Gunakan akun sendiri untuk bergabung.' }, 403);
+  }
+
   try {
-    const { session_id, user_id } = await c.req.json();
-
-    if (!session_id || !user_id) {
-      return c.json({ success: false, message: 'session_id and user_id are required' }, 400);
-    }
-
     // Panggil PostgreSQL Stored Function join_session_atomic di Supabase
     const { data, error } = await supabase.rpc('join_session_atomic', {
       p_session_id: session_id,
-      p_user_id: user_id
+      p_user_id: userId
     });
 
     if (error) throw error;
 
     const status = data?.success ? 200 : 400;
     return c.json(data, status);
-  } catch (err: any) {
-    return c.json({ success: false, error: err.message }, 500);
+  } catch {
+    console.error('[sessions] Gagal bergabung ke sesi.');
+    return c.json({ success: false, message: 'Gagal bergabung ke sesi. Coba lagi.' }, 500);
   }
 });
 
 // POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)
-sessionRouter.post('/leave', async (c) => {
+sessionRouter.post('/leave', authMiddleware, async (c) => {
   let rawBody: unknown;
   try {
     rawBody = await c.req.json();
@@ -263,12 +240,16 @@ sessionRouter.post('/leave', async (c) => {
   }
 
   const { session_id, user_id, reason } = parseResult.data;
+  const userId = c.get('user').id;
+  if (user_id !== userId) {
+    return c.json({ success: false, message: 'Gunakan akun sendiri untuk keluar.' }, 403);
+  }
 
   try {
     // Panggil PostgreSQL Stored Function leave_session_atomic di Supabase
     const { data, error } = await supabase.rpc('leave_session_atomic', {
       p_session_id: session_id,
-      p_user_id: user_id,
+      p_user_id: userId,
       p_reason: reason || null
     });
 
@@ -276,8 +257,9 @@ sessionRouter.post('/leave', async (c) => {
 
     const status = data?.success ? 200 : 400;
     return c.json(data, status);
-  } catch (err: any) {
-    return c.json({ success: false, error: err.message }, 500);
+  } catch {
+    console.error('[sessions] Gagal keluar dari sesi.');
+    return c.json({ success: false, message: 'Gagal keluar dari sesi. Coba lagi.' }, 500);
   }
 });
 

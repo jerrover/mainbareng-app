@@ -41,31 +41,38 @@ ALTER TABLE public.friendships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.session_invites ENABLE ROW LEVEL SECURITY;
 
 -- 5. RLS Policies for Friendships
+DROP POLICY IF EXISTS "Users can view own friendships" ON public.friendships;
 CREATE POLICY "Users can view own friendships" 
     ON public.friendships FOR SELECT 
     USING (auth.uid() = requester_id OR auth.uid() = addressee_id);
 
+DROP POLICY IF EXISTS "Users can send friend requests" ON public.friendships;
 CREATE POLICY "Users can send friend requests" 
     ON public.friendships FOR INSERT 
     WITH CHECK (auth.uid() = requester_id);
 
+DROP POLICY IF EXISTS "Addressee can update friendship status" ON public.friendships;
 CREATE POLICY "Addressee can update friendship status" 
     ON public.friendships FOR UPDATE 
     USING (auth.uid() = addressee_id);
 
+DROP POLICY IF EXISTS "Either user can remove friendship" ON public.friendships;
 CREATE POLICY "Either user can remove friendship" 
     ON public.friendships FOR DELETE 
     USING (auth.uid() = requester_id OR auth.uid() = addressee_id);
 
 -- 6. RLS Policies for Session Invites
+DROP POLICY IF EXISTS "Users can view own session invites" ON public.session_invites;
 CREATE POLICY "Users can view own session invites" 
     ON public.session_invites FOR SELECT 
     USING (auth.uid() = inviter_id OR auth.uid() = invitee_id);
 
+DROP POLICY IF EXISTS "Users can send session invites" ON public.session_invites;
 CREATE POLICY "Users can send session invites" 
     ON public.session_invites FOR INSERT 
     WITH CHECK (auth.uid() = inviter_id);
 
+DROP POLICY IF EXISTS "Invitee can respond to session invite" ON public.session_invites;
 CREATE POLICY "Invitee can respond to session invite" 
     ON public.session_invites FOR UPDATE 
     USING (auth.uid() = invitee_id);

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Svg, { Rect, Line, Circle, Path, Polyline } from 'react-native-svg';
 import { THEME } from '../theme';
+import { formatSessionPrice } from '../utils/sessionPricing';
 
 export interface LobbyHeroHeaderProps {
   title: string;
@@ -12,7 +13,6 @@ export interface LobbyHeroHeaderProps {
   remainingStr: string;
   venueTitle: string;
   minCreditScore: number;
-  fullTargetCostPerPlayer: number;
   venueTotalCost: number;
   filledSlots: number;
   totalSlots: number;
@@ -102,7 +102,6 @@ export default function LobbyHeroHeader({
   remainingStr,
   venueTitle,
   minCreditScore,
-  fullTargetCostPerPlayer,
   venueTotalCost,
   filledSlots,
   totalSlots,
@@ -112,12 +111,7 @@ export default function LobbyHeroHeader({
 }: LobbyHeroHeaderProps) {
   const statusInfo = getStatusDisplay(status);
   const sportLabel = getActivityShortLabel(activityType);
-  const formattedCost =
-    venueTotalCost > 0
-      ? fullTargetCostPerPlayer >= 1000 && fullTargetCostPerPlayer % 1000 === 0
-        ? `Rp ${Math.round(fullTargetCostPerPlayer / 1000)}k`
-        : `Rp ${fullTargetCostPerPlayer.toLocaleString('id-ID')}`
-      : 'Gratis';
+  const { label: formattedCost } = formatSessionPrice(venueTotalCost, totalSlots);
   const totalVenueFormatted =
     venueTotalCost >= 1000 && venueTotalCost % 1000 === 0
       ? `${Math.round(venueTotalCost / 1000)}k`

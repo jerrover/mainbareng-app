@@ -379,71 +379,20 @@ export const api = {
     userId: string,
     reason?: string
   ): Promise<{ released_slot: number; session_reopened: boolean; remaining_participants: number }> {
-    try {
-      const authHeaders = await getAuthHeader();
-      const res = await fetch(`${BASE_URL}/api/sessions/leave`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders
-        },
-        body: JSON.stringify({ session_id: sessionId, user_id: userId, reason })
-      });
-
-      let json: any = null;
-      try {
-        const text = await res.text();
-        json = text ? JSON.parse(text) : null;
-      } catch {
-        json = null;
-      }
-
-      if (res.ok && json?.success) {
-        return json;
-      }
-
-      // Jika endpoint Vercel 404 (karena backend baru di local branch & belum dideploy ke live Vercel),
-      // jalankan fallback update partisipasi langsung lewat client Supabase (didukung RLS policy):
-      if (res.status === 404 || !res.ok) {
-        console.warn(`[api.leaveSession] Server status ${res.status}, executing direct Supabase fallback...`);
-        const { data: partData, error: partErr } = await supabase
-          .from('session_participants')
-          .update({
-            attendance_status: 'CANCELLED',
-            cancelled_at: new Date().toISOString(),
-            assigned_team: null
-          })
-          .match({ session_id: sessionId, user_id: userId })
-          .select('slot_number')
-          .maybeSingle();
-
-        if (partErr) {
-          throw new Error(partErr.message || 'Gagal membatalkan slot sesi di database.');
-        }
-
-        // Cek sisa peserta aktif untuk auto-unlock sesi dari LOCKED -> OPEN
-        const { count: activeCount } = await supabase
-          .from('session_participants')
-          .select('*', { count: 'exact', head: true })
-          .eq('session_id', sessionId)
-          .neq('attendance_status', 'CANCELLED');
-
-        await supabase
-          .from('sessions')
-          .update({ status: 'OPEN', updated_at: new Date().toISOString() })
-          .match({ id: sessionId, status: 'LOCKED' });
-
-        return {
-          released_slot: partData?.slot_number || 1,
-          session_reopened: true,
-          remaining_participants: activeCount || 0
-        };
-      }
-
+    const authHeaders = await getAuthHeader();
+    const res = await fetch(`${BASE_URL}/api/sessions/leave`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders
+      },
+      body: JSON.stringify({ session_id: sessionId, user_id: userId, reason })
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
       throw new Error(json?.message || json?.error || `Gagal membatalkan slot: HTTP ${res.status}`);
-    } catch (err: any) {
-      throw new Error(err.message || 'Gagal membatalkan slot sesi.');
     }
+    return json;
   },
 
   async updateSessionStatus(

@@ -17,7 +17,8 @@ jest.mock('../src/db/supabase', () => {
   return {
     supabase: {
       from: jest.fn(),
-      rpc: jest.fn()
+      rpc: jest.fn(),
+      auth: { getUser: jest.fn(async (token: string) => ({ data: { user: { id: token } }, error: null })) }
     }
   };
 });
@@ -45,7 +46,7 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
 
     const res = await app.request('/api/sessions/leave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: userId,
@@ -79,7 +80,7 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
 
     const res = await app.request('/api/sessions/leave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: userId
@@ -104,7 +105,7 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
 
     const res = await app.request('/api/sessions/leave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: userId
@@ -128,7 +129,7 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
 
     const res = await app.request('/api/sessions/leave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: userId
@@ -152,7 +153,7 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
 
     const res = await app.request('/api/sessions/leave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: userId
@@ -168,7 +169,7 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
   it('should return 400 without calling RPC when session_id or user_id is missing or invalid UUID', async () => {
     const res = await app.request('/api/sessions/leave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
       body: JSON.stringify({
         session_id: 'not-a-valid-uuid',
         user_id: userId
@@ -189,7 +190,7 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
 
     const res = await app.request('/api/sessions/leave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + userId },
       body: JSON.stringify({
         session_id: sessionId,
         user_id: userId
@@ -199,6 +200,6 @@ describe('POST /api/sessions/leave - Atomic Slot Cancellation (FR-05, FR-06)', (
     expect(res.status).toBe(500);
     const body = await res.json();
     expect(body.success).toBe(false);
-    expect(body.error).toBe('Database connection failed');
+    expect(body.message).toBe('Gagal keluar dari sesi. Coba lagi.');
   });
 });

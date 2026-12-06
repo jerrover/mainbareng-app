@@ -13,6 +13,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect, Polygon } from 'react-native-svg';
 import { THEME } from '../theme';
+import { getCostPerPlayer } from '../utils/sessionPricing';
 import { MainTabScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { BentoCard, CustomButton, InputForm, QuotaPips, StatusBadge } from '../components';
@@ -337,7 +338,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const [customMinute, setCustomMinute] = useState('00');
   const [timeFieldFocused, setTimeFieldFocused] = useState<'hour' | 'minute' | null>(null);
   const [durationHours, setDurationHours] = useState(2);
-  const [totalCost, setTotalCost] = useState('200000');
+  const [costOverride, setCostOverride] = useState<string | null>(null);
 
   // Step 3: Aturan & Publish State
   const [minCreditScore, setMinCreditScore] = useState(70);
@@ -394,20 +395,13 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       setVenuesList(list);
 
       const preId = route.params?.preselectedVenueId;
-      const preRate = route.params?.preselectedRate;
       if (preId) {
         setSelectedVenueId(preId);
         setIsCustomVenue(false);
-        if (preRate) {
-          setTotalCost((preRate * durationHours).toString());
-        }
       } else if (list.length > 0) {
         const defaultVenue = pickDefaultVenue(list, sport);
         if (defaultVenue) {
           setSelectedVenueId((prev) => prev || defaultVenue.id);
-          if (defaultVenue.rate_hourly_min > 0) {
-            setTotalCost((prev) => prev || (defaultVenue.rate_hourly_min * durationHours).toString());
-          }
         }
       }
     } catch (err) {
@@ -436,7 +430,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       setIsCustomVenue(true);
       setSelectedVenueId(null);
       setCustomVenueName(customLoc);
-      setTotalCost('0');
     }
   }, [route.params?.preselectedCustomLocation]);
 
@@ -469,15 +462,13 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     setSelectedDayOffset(0);
     setSelectedTime('19:00');
     setDurationHours(2);
+    setCostOverride(null);
     setMinCreditScore(70);
     if (venuesList.length > 0) {
       const defaultVenue = pickDefaultVenue(venuesList, 'Futsal');
       if (defaultVenue) {
         setSelectedVenueId(defaultVenue.id);
         setIsCustomVenue(false);
-        if (defaultVenue.rate_hourly_min > 0) {
-          setTotalCost((defaultVenue.rate_hourly_min * 2).toString());
-        }
       }
     }
   };
@@ -506,22 +497,14 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       if (!customVenueName.trim()) {
         setCustomVenueName('Online · Discord / Room Custom');
       }
-      setTotalCost('0');
     } else {
       const matchingVenue = pickDefaultVenue(venuesList, newSport);
       if (matchingVenue) {
         setIsCustomVenue(false);
         setSelectedVenueId(matchingVenue.id);
-        if (matchingVenue.rate_hourly_min > 0) {
-          setTotalCost((matchingVenue.rate_hourly_min * durationHours).toString());
-        }
       }
     }
   };
-
-  // Cost calculations
-  const parsedCost = parseInt(totalCost, 10) || 0;
-  const splitPerPerson = quota > 0 ? Math.round(parsedCost / quota) : 0;
 
   const handleDetectCurrentLocation = async () => {
     if (isDetectingLocation) return;
@@ -562,6 +545,18 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
 
   // Selected venue object
   const selectedVenue = venuesList.find((v) => v.id === selectedVenueId);
+  const preselectedRate = selectedVenueId && selectedVenueId === route.params?.preselectedVenueId
+    ? route.params?.preselectedRate
+    : undefined;
+  const hourlyRate = selectedVenue?.rate_hourly_min ?? preselectedRate ?? 0;
+  const suggestedTotalCost = isCustomVenue ? 0 : hourlyRate * durationHours;
+  const totalCost = costOverride ?? String(suggestedTotalCost);
+  const costText = totalCost.trim();
+  const hasValidCostFormat = /^(?:\d*|\d{1,3}(?:\.\d{3})+)$/.test(costText);
+  const parsedCost = hasValidCostFormat ? Number(costText.replace(/\./g, '')) : NaN;
+  const isCostValid = Number.isInteger(parsedCost) && parsedCost <= 2_147_483_647;
+  const isFree = parsedCost === 0;
+  const splitPerPerson = getCostPerPlayer(parsedCost, quota);
   const resolvedVenueName = isCustomVenue
     ? customVenueName.trim() || 'Lokasi Kustom'
     : selectedVenue?.name || 'Venue Lapangan';
@@ -587,9 +582,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const handleSelectVenue = (venue: ApiVenue) => {
     setSelectedVenueId(venue.id);
     setIsCustomVenue(false);
-    if (venue.rate_hourly_min > 0) {
-      setTotalCost((venue.rate_hourly_min * durationHours).toString());
-    }
     setIsVenueSheetOpen(false);
   };
 
@@ -638,6 +630,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       }
       if (selectedDayOffset === 0 && isTimeSlotPast(normalizedTime, 0)) {
         showAlert('warning', 'Jam Sudah Lewat', 'Pilih atau ketik jam kickoff yang belum lewat untuk hari ini.');
+        return;
+      }
+      if (!isCostValid) {
+        showAlert('warning', 'Biaya Tidak Valid', 'Masukkan biaya dalam rupiah utuh, misalnya 75.000, atau gunakan Set Gratis.');
         return;
       }
       setStep(3);
@@ -693,12 +689,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         team_format: matchFormat === 'balanced' ? '2_teams' : 'free_for_all',
         estimated_cost_total: parsedCost
       });
-
-      try {
-        await api.joinSession(newSession.id, user.id);
-      } catch (jErr) {
-        console.warn('[CreateSessionScreen] Catatan auto-join host:', jErr);
-      }
 
       showAlert(
         'success',
@@ -1115,9 +1105,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                       const matching = pickDefaultVenue(venuesList, sport);
                       if (matching) {
                         setSelectedVenueId(matching.id);
-                        if ((!totalCost.trim() || totalCost === '0') && matching.rate_hourly_min > 0) {
-                          setTotalCost((matching.rate_hourly_min * durationHours).toString());
-                        }
                       }
                     }
                   }}
@@ -1442,12 +1429,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         }
                       ]}
                       activeOpacity={0.8}
-                      onPress={() => {
-                        setDurationHours(dur);
-                        if (!isCustomVenue && selectedVenue && selectedVenue.rate_hourly_min > 0) {
-                          setTotalCost((selectedVenue.rate_hourly_min * dur).toString());
-                        }
-                      }}
+                      onPress={() => setDurationHours(dur)}
                     >
                       <Text
                         style={[
@@ -1470,27 +1452,27 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 <TouchableOpacity
                   style={[
                     styles.freeTogglePill,
-                    parsedCost === 0 && {
+                    isFree && {
                       backgroundColor: THEME.colors.successSoft,
                       borderColor: THEME.colors.successBorder
                     }
                   ]}
                   activeOpacity={0.8}
-                  onPress={() => setTotalCost(parsedCost === 0 && selectedVenue ? String(selectedVenue.rate_hourly_min * durationHours) : '0')}
+                  onPress={() => setCostOverride(isFree && suggestedTotalCost > 0 ? null : '0')}
                 >
                   <Text
                     style={[
                       styles.freeToggleText,
-                      parsedCost === 0 && { color: THEME.colors.success }
+                      isFree && { color: THEME.colors.success }
                     ]}
                   >
-                    {parsedCost === 0 ? 'Gratis Aktif' : 'Set Gratis'}
+                    {isFree ? 'Gratis Aktif' : 'Set Gratis'}
                   </Text>
                 </TouchableOpacity>
               </View>
               <InputForm
                 value={totalCost}
-                onChangeText={setTotalCost}
+                onChangeText={setCostOverride}
                 keyboardType="numeric"
                 placeholder="200000"
                 leftIcon="IDR"
@@ -1509,7 +1491,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
               </View>
               <View style={styles.patunganCalcPriceRow}>
                 <Text style={[styles.patunganCalcPrice, { color: THEME.colors.primary }]}>
-                  {parsedCost > 0 ? `IDR ${splitPerPerson.toLocaleString('id-ID')}` : 'Gratis'}
+                  {isCostValid ? (isFree ? 'Gratis' : `IDR ${splitPerPerson.toLocaleString('id-ID')}`) : '—'}
                 </Text>
                 {parsedCost > 0 && <Text style={styles.patunganCalcPerOrg}> / pemain</Text>}
               </View>
