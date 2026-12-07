@@ -627,14 +627,25 @@ export default function ExploreScreen({ navigation }: Props) {
     [searchQuery, sortMode, userLocation, getSessionDistanceKm]
   );
 
-  // Hero "Hampir Penuh": sesi OPEN dengan sisa <= 2 pemain
+  // Hero "Hampir Penuh": sesi OPEN dengan sisa <= 2 pemain (urut terhampir penuh -> terdekat jika lokasi tersedia -> waktu mulai)
   const urgentSessions = useMemo(() => {
     const list = filteredSessions.filter((s) => {
       const { remaining } = getSlotStats(s);
       return s.status === 'OPEN' && remaining > 0 && remaining <= 2;
     });
-    return [...list].sort(compareSessions);
-  }, [filteredSessions, getSlotStats, compareSessions]);
+    return [...list].sort((a, b) => {
+      const remDiff = getSlotStats(a).remaining - getSlotStats(b).remaining;
+      if (remDiff !== 0) return remDiff;
+
+      if (userLocation) {
+        const distA = getSessionDistanceKm(a) ?? Number.POSITIVE_INFINITY;
+        const distB = getSessionDistanceKm(b) ?? Number.POSITIVE_INFINITY;
+        if (distA !== distB) return distA - distB;
+      }
+
+      return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
+    });
+  }, [filteredSessions, getSlotStats, userLocation, getSessionDistanceKm]);
 
   // Split "Hari Ini" vs "Besok / Mendatang"
   const { todaySessions, upcomingSessions } = useMemo(() => {
@@ -836,7 +847,6 @@ export default function ExploreScreen({ navigation }: Props) {
                       <View style={styles.voltDot} />
                       <Text style={styles.sectionHeading}>Hampir Penuh</Text>
                     </View>
-                    {renderSortSegment()}
                   </View>
 
                   <View style={styles.heroCarouselWrapper}>
@@ -859,7 +869,7 @@ export default function ExploreScreen({ navigation }: Props) {
                     const format = getFormatLabel(s.activity_type, s.max_slots);
                     const timeStr = formatTimeHHMM(s.start_time);
                     const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
-                    const distKm = sortMode === 'nearest' ? getSessionDistanceKm(s) : null;
+                    const distKm = getSessionDistanceKm(s);
                     const distLabel = distKm !== null ? formatDistance(distKm) : '';
                     const stats = getSlotStats(s);
                     const price = formatSessionPrice(s.estimated_cost_total, stats.total);
