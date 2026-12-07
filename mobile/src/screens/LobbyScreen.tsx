@@ -78,7 +78,7 @@ const DEFAULT_HOST_PLAYERS: Player[] = [];
 const LOBBY_SKILL_OPTIONS = ['Beginner', 'Intermediate', 'Advanced'] as const;
 
 function formatKickoffTime(isoDateStr?: string | null): { kickoffStr: string; remainingStr: string } {
-  if (!isoDateStr) return { kickoffStr: 'Hari Ini, 19:30 WIB', remainingStr: '⏱️ Menunggu Jadwal' };
+  if (!isoDateStr) return { kickoffStr: 'Memuat jadwal...', remainingStr: '' };
   try {
     const d = new Date(isoDateStr);
     if (isNaN(d.getTime())) return { kickoffStr: 'Hari Ini, 19:30 WIB', remainingStr: '⏱️ Segera' };
@@ -164,6 +164,8 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const [isLoadingChat, setIsLoadingChat] = useState<boolean>(false);
   const [isSendingChat, setIsSendingChat] = useState<boolean>(false);
   const [chatCanSend, setChatCanSend] = useState<boolean>(true);
+  const [chatClosesAt, setChatClosesAt] = useState<string | null>(null);
+  const [chatCloseReason, setChatCloseReason] = useState<'expired' | 'cancelled' | null>(null);
   const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
 
   const participantsRef = useRef<Player[]>([]);
@@ -615,7 +617,6 @@ export default function LobbyScreen({ route, navigation }: Props) {
       return;
     }
 
-    const slotLabel = nextAvailableSlot ? `Slot #${nextAvailableSlot}` : '1 Slot';
     const matchTitle = currentSession?.title || routeSessionTitle || 'Sesi Mabar';
     const costLabel =
       venueTotalCost > 0
@@ -625,9 +626,9 @@ export default function LobbyScreen({ route, navigation }: Props) {
     showConfirm({
       type: 'info',
       title: 'Gabung ke Sesi Ini?',
-      message: `Kamu akan masuk ke ${slotLabel} di sesi "${matchTitle}".`,
+      message: `Kamu akan bergabung ke sesi "${matchTitle}".`,
       contextBadge: costLabel,
-      primaryButtonText: `Ya, Gabung (${slotLabel})`,
+      primaryButtonText: 'Ya, Gabung',
       secondaryButtonText: 'Nanti Dulu',
       onConfirm: async () => {
         closeAlert();
@@ -1193,6 +1194,8 @@ export default function LobbyScreen({ route, navigation }: Props) {
         if (!cancelled) {
           setChatMessages(res.messages);
           setChatCanSend(res.can_send);
+          setChatClosesAt(res.chat_closes_at ?? null);
+          setChatCloseReason(res.close_reason ?? null);
         }
       })
       .catch(() => {
@@ -1271,10 +1274,45 @@ export default function LobbyScreen({ route, navigation }: Props) {
   }, [currentSession?.id, activeLobbyView, unreadBySession]);
 
   useEffect(() => {
-    const canSend =
-      currentSession?.status !== 'COMPLETED' && currentSession?.status !== 'CANCELLED';
-    setChatCanSend(canSend);
-  }, [currentSession?.status]);
+    if (currentSession?.status === 'CANCELLED') {
+      setChatCanSend(false);
+      setChatClosesAt(null);
+      setChatCloseReason('cancelled');
+      return;
+    }
+
+    if (currentSession?.status === 'COMPLETED') {
+      const updatedMs = currentSession.updated_at ? new Date(currentSession.updated_at).getTime() : NaN;
+      const endMs = currentSession.end_time ? new Date(currentSession.end_time).getTime() : NaN;
+      const startMs = currentSession.start_time ? new Date(currentSession.start_time).getTime() : NaN;
+      const fallbackStartEndMs = Number.isFinite(startMs)
+        ? startMs + Number(currentSession.duration_minutes || 60) * 60_000
+        : NaN;
+      const completedAtMs = Number.isFinite(updatedMs)
+        ? updatedMs
+        : Number.isFinite(endMs)
+        ? endMs
+        : Number.isFinite(fallbackStartEndMs)
+        ? fallbackStartEndMs
+        : Date.now();
+      const closesAtMs = completedAtMs + 7 * 24 * 60 * 60 * 1000;
+      const canSend = Date.now() < closesAtMs;
+      setChatCanSend(canSend);
+      setChatClosesAt(new Date(closesAtMs).toISOString());
+      setChatCloseReason(canSend ? null : 'expired');
+      return;
+    }
+
+    setChatCanSend(true);
+    setChatClosesAt(null);
+    setChatCloseReason(null);
+  }, [
+    currentSession?.status,
+    currentSession?.updated_at,
+    currentSession?.end_time,
+    currentSession?.start_time,
+    currentSession?.duration_minutes
+  ]);
 
   const handleSwitchLobbyView = (nextView: 'info' | 'chat') => {
     setActiveLobbyView(nextView);
@@ -1377,6 +1415,8 @@ export default function LobbyScreen({ route, navigation }: Props) {
             currentUserId={user?.id}
             isLoading={isLoadingChat}
             canSend={chatCanSend}
+            chatClosesAt={chatClosesAt}
+            closeReason={chatCloseReason}
             isSending={isSendingChat}
             onSend={handleSendChatMessage}
             onPressSender={handlePressChatSender}
@@ -1599,7 +1639,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                               ]}
                             >
                               {!isEffectivelyJoined
-                                ? `Gabung Slot #${nextAvailableSlot}`
+                                ? 'Gabung'
                                 : 'Undang rekan mabar ke match'}
                             </Text>
                             {!isEffectivelyJoined && emptySlotNumbers.length > 1 && !isFullWidthEmpty && (
@@ -2250,9 +2290,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                   ? 'Lobi Penuh'
                   : !user
                   ? 'Masuk & Gabung'
-                  : nextAvailableSlot
-                  ? `Gabung Slot #${nextAvailableSlot}`
-                  : 'Gabung Sesi'}
+                  : 'Gabung'}
               </Text>
             )}
           </TouchableOpacity>
@@ -2572,10 +2610,8 @@ export default function LobbyScreen({ route, navigation }: Props) {
               }
             : null
         }
-        sessionId={currentSession?.id}
         isSelf={Boolean(selectedPlayer?.userId && selectedPlayer.userId === user?.id)}
         onClose={() => setSelectedPlayer(null)}
-        onReported={(msg) => showAlert('success', 'Laporan Terkirim', msg)}
       />
 
       {/* Modern Bento Action Sheet & Confirmation Modal */}

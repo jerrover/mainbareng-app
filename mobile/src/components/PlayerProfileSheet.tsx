@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   Modal,
+  PanResponder,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,15 +13,8 @@ import {
   useWindowDimensions
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
 import { THEME } from '../theme';
-import {
-  api,
-  ApiPublicPlayerProfile,
-  ReportReasonCategory
-} from '../services/api';
-import CustomButton from './CustomButton';
-import InputForm from './InputForm';
+import { api, ApiPublicPlayerProfile } from '../services/api';
 import RadarChart, { getPointGrade } from './RadarChart';
 import StatusBadge from './StatusBadge';
 
@@ -37,19 +32,9 @@ export interface SpotlightPlayerSummary {
 export interface PlayerProfileSheetProps {
   visible: boolean;
   player: SpotlightPlayerSummary | null;
-  sessionId?: string;
   isSelf?: boolean;
   onClose: () => void;
-  onReported?: (message: string) => void;
 }
-
-const REPORT_REASONS: Array<{ key: ReportReasonCategory; label: string }> = [
-  { key: 'no_show', label: 'Mangkir / No-Show' },
-  { key: 'harassment', label: 'Kasar / Toxic' },
-  { key: 'cheating', label: 'Curang / Smurfing' },
-  { key: 'hate_speech', label: 'Ujaran Kebencian' },
-  { key: 'other', label: 'Lainnya' }
-];
 
 function formatActivityName(raw: string): string {
   const key = (raw || '').trim().toLowerCase();
@@ -74,38 +59,118 @@ function getCreditTierInfo(score: number): {
 export default function PlayerProfileSheet({
   visible,
   player,
-  sessionId,
   isSelf = false,
-  onClose,
-  onReported
+  onClose
 }: PlayerProfileSheetProps) {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height: windowHeight } = useWindowDimensions();
 
   const [details, setDetails] = useState<ApiPublicPlayerProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
 
-  // FR-14 inline report composer state
-  const [isReportingMode, setIsReportingMode] = useState(false);
-  const [selectedReason, setSelectedReason] = useState<ReportReasonCategory>('no_show');
-  const [reportNote, setReportNote] = useState('');
-  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
-  const [reportError, setReportError] = useState<string | null>(null);
+  const translateY = useRef(new Animated.Value(0)).current;
+  const scrollOffsetRef = useRef(0);
+  const [scrollLayoutHeight, setScrollLayoutHeight] = useState(0);
+  const [scrollContentHeight, setScrollContentHeight] = useState(0);
+  const isScrollable = scrollContentHeight > scrollLayoutHeight + 4;
+  const isScrollableRef = useRef(false);
+  isScrollableRef.current = isScrollable;
+
+  const windowHeightRef = useRef(windowHeight);
+  windowHeightRef.current = windowHeight;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const dismissWithSlide = useRef(() => {
+    Animated.timing(translateY, {
+      toValue: windowHeightRef.current,
+      duration: 180,
+      useNativeDriver: true
+    }).start(() => {
+      onCloseRef.current();
+    });
+  }).current;
+
+  const shouldHandleDownSwipe = (_: any, gestureState: { dx: number; dy: number }) =>
+    (!isScrollableRef.current || scrollOffsetRef.current <= 2) &&
+    gestureState.dy > 6 &&
+    Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.1;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => !isScrollableRef.current,
+      onStartShouldSetPanResponderCapture: () => !isScrollableRef.current,
+      onMoveShouldSetPanResponder: shouldHandleDownSwipe,
+      onMoveShouldSetPanResponderCapture: shouldHandleDownSwipe,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, gestureState) => {
+        translateY.setValue(Math.max(0, gestureState.dy));
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.dy > 65 || gestureState.vy > 0.35) {
+          dismissWithSlide();
+        } else {
+          Animated.spring(translateY, {
+            toValue: 0,
+            bounciness: 4,
+            useNativeDriver: true
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(translateY, {
+          toValue: 0,
+          bounciness: 4,
+          useNativeDriver: true
+        }).start();
+      }
+    })
+  ).current;
+
+  const topPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponderCapture: () => true,
+      onMoveShouldSetPanResponder: (_, g) => g.dy > 2 && Math.abs(g.dy) >= Math.abs(g.dx),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, gestureState) => {
+        translateY.setValue(Math.max(0, gestureState.dy));
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        if (gestureState.dy > 65 || gestureState.vy > 0.35) {
+          dismissWithSlide();
+        } else {
+          Animated.spring(translateY, {
+            toValue: 0,
+            bounciness: 4,
+            useNativeDriver: true
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(translateY, {
+          toValue: 0,
+          bounciness: 4,
+          useNativeDriver: true
+        }).start();
+      }
+    })
+  ).current;
 
   useEffect(() => {
     if (!visible || !player) {
       return;
     }
 
+    translateY.setValue(0);
+    scrollOffsetRef.current = 0;
+    setScrollLayoutHeight(0);
+    setScrollContentHeight(0);
     setImageFailed(false);
     setDetails(null);
     setLoadError(null);
-    setIsReportingMode(false);
-    setSelectedReason('no_show');
-    setReportNote('');
-    setReportError(null);
 
     if (!player.userId) {
       return;
@@ -156,26 +221,7 @@ export default function PlayerProfileSheet({
       .toUpperCase();
   }, [displayName]);
 
-  const radarSize = Math.min(276, Math.max(220, width - 84));
-
-  const handleSubmitReport = async () => {
-    if (!player?.userId) return;
-    setIsSubmittingReport(true);
-    setReportError(null);
-    try {
-      const res = await api.reportPlayer(player.userId, {
-        session_id: sessionId,
-        reason_category: selectedReason,
-        description: reportNote.trim() || undefined
-      });
-      onClose();
-      onReported?.(res.message);
-    } catch (err: any) {
-      setReportError(err?.message || 'Gagal mengirim laporan.');
-    } finally {
-      setIsSubmittingReport(false);
-    }
-  };
+  const radarSize = Math.min(250, Math.max(210, width - 96));
 
   if (!player) return null;
 
@@ -184,19 +230,22 @@ export default function PlayerProfileSheet({
       <View style={styles.overlay}>
         <TouchableOpacity style={styles.backdropTouch} activeOpacity={1} onPress={onClose} />
 
-        <View
+        <Animated.View
+          collapsable={false}
+          {...panResponder.panHandlers}
           style={[
             styles.sheet,
-            { paddingBottom: Math.max(insets.bottom + 18, 26) }
+            {
+              paddingBottom: Math.max(insets.bottom + 18, 26),
+              transform: [{ translateY }]
+            }
           ]}
         >
-          <View style={styles.dragHandle} />
+          <View collapsable={false} style={styles.sheetTopFixed} {...topPanResponder.panHandlers}>
+            <View style={styles.dragHandleZone}>
+              <View style={styles.dragHandle} />
+            </View>
 
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-          >
             {/* Header Identity + OVR Score Box */}
             <View style={styles.profileHeader}>
               <View style={styles.profileLeft}>
@@ -260,79 +309,31 @@ export default function PlayerProfileSheet({
                 <Text style={styles.statLabel}>Credit Score</Text>
               </View>
             </View>
+          </View>
 
-            {isReportingMode ? (
-              <View style={styles.bentoSection}>
-                <Text style={styles.sectionEyebrow}>LAPORKAN PEMAIN</Text>
-                <Text style={styles.reportHint}>
-                  Pilih alasan laporan terhadap {displayName}. Tim moderasi akan meninjau secara rahasia.
-                </Text>
+          <ScrollView
+            scrollEnabled={isScrollable}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={16}
+            onLayout={(e) => setScrollLayoutHeight(e.nativeEvent.layout.height)}
+            onContentSizeChange={(_, h) => setScrollContentHeight(h)}
+            onScroll={(e) => {
+              scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
+            }}
+            onScrollEndDrag={(e) => {
+              if (
+                e.nativeEvent.contentOffset.y <= 0 &&
+                (e.nativeEvent.velocity?.y ?? 0) < -0.25
+              ) {
+                dismissWithSlide();
+              }
+            }}
+          >
 
-                <View style={styles.reasonChipsWrap}>
-                  {REPORT_REASONS.map((item) => {
-                    const active = selectedReason === item.key;
-                    return (
-                      <TouchableOpacity
-                        key={item.key}
-                        activeOpacity={0.75}
-                        onPress={() => setSelectedReason(item.key)}
-                        style={[
-                          styles.reasonChip,
-                          active && styles.reasonChipActive
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.reasonChipText,
-                            active && styles.reasonChipTextActive
-                          ]}
-                        >
-                          {item.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                <InputForm
-                  label="Catatan Tambahan (Opsional)"
-                  placeholder="Ceritakan singkat kejadiannya..."
-                  value={reportNote}
-                  onChangeText={setReportNote}
-                  multiline
-                  maxLength={300}
-                  showCounter
-                />
-
-                {reportError ? (
-                  <Text style={styles.errorText}>{reportError}</Text>
-                ) : null}
-
-                <View style={styles.footerGrid}>
-                  <CustomButton
-                    label="Batal"
-                    variant="secondary"
-                    size="sm"
-                    fullWidth={false}
-                    style={styles.flexBtn}
-                    onPress={() => setIsReportingMode(false)}
-                    disabled={isSubmittingReport}
-                  />
-                  <CustomButton
-                    label="Kirim Laporan"
-                    variant="danger"
-                    size="sm"
-                    fullWidth={false}
-                    style={styles.flexBtnWide}
-                    loading={isSubmittingReport}
-                    onPress={handleSubmitReport}
-                  />
-                </View>
-              </View>
-            ) : (
-              <>
-                {/* 5-Axis OVR Radar Chart */}
-                <View style={styles.bentoSection}>
+            {/* 5-Axis OVR Radar Chart */}
+            <View style={styles.bentoSection}>
                   <View style={styles.sectionHeadRow}>
                     <Text style={styles.sectionEyebrow}>5-AXIS PERFORMA & SPORTIVITAS</Text>
                     {details?.ovr_profile && !details.ovr_profile.is_calibrated ? (
@@ -346,7 +347,7 @@ export default function PlayerProfileSheet({
                       <Text style={styles.loadingText}>Memuat statistik performa...</Text>
                     </View>
                   ) : details?.ovr_profile?.radar?.length ? (
-                    <View style={styles.radarCenter}>
+                    <View style={styles.radarCenter} pointerEvents="none">
                       <RadarChart
                         data={details.ovr_profile.radar}
                         size={radarSize}
@@ -406,50 +407,8 @@ export default function PlayerProfileSheet({
                     </View>
                   )}
                 </View>
-              </>
-            )}
           </ScrollView>
-
-          {/* Bottom Actions */}
-          {!isReportingMode && (
-            <View style={styles.footerGrid}>
-              {!isSelf && player.userId ? (
-                <TouchableOpacity
-                  style={styles.reportGhostBtn}
-                  activeOpacity={0.75}
-                  onPress={() => setIsReportingMode(true)}
-                >
-                  <Svg width={14} height={14} viewBox="0 0 24 24" fill="none">
-                    <Path
-                      d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"
-                      stroke={THEME.colors.danger}
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <Path
-                      d="M4 22v-7"
-                      stroke={THEME.colors.danger}
-                      strokeWidth={2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </Svg>
-                  <Text style={styles.reportGhostBtnText}>Laporkan</Text>
-                </TouchableOpacity>
-              ) : null}
-
-              <CustomButton
-                label="Tutup"
-                variant="secondary"
-                size="sm"
-                fullWidth={!(!isSelf && player.userId)}
-                style={!isSelf && player.userId ? styles.flexBtnWide : undefined}
-                onPress={onClose}
-              />
-            </View>
-          )}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -472,15 +431,22 @@ const styles = StyleSheet.create({
     borderColor: THEME.colors.cardBorder,
     paddingHorizontal: 20,
     paddingTop: 10,
-    maxHeight: '86%'
+    maxHeight: '90%'
+  },
+  sheetTopFixed: {
+    gap: 12,
+    paddingBottom: 12
+  },
+  dragHandleZone: {
+    paddingTop: 4,
+    paddingBottom: 2,
+    alignItems: 'center'
   },
   dragHandle: {
-    width: 40,
+    width: 44,
     height: 4,
     borderRadius: THEME.radius.full,
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-    alignSelf: 'center',
-    marginBottom: 14
+    backgroundColor: 'rgba(255, 255, 255, 0.28)'
   },
   scrollContent: {
     gap: 14,
@@ -696,77 +662,6 @@ const styles = StyleSheet.create({
     fontFamily: THEME.typography.fonts.regular,
     fontSize: 11,
     color: THEME.colors.textMuted,
-    includeFontPadding: false
-  },
-
-  reportHint: {
-    fontFamily: THEME.typography.fonts.regular,
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    lineHeight: 17,
-    includeFontPadding: false
-  },
-  reasonChipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8
-  },
-  reasonChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: THEME.radius.full,
-    backgroundColor: THEME.colors.cardElevated,
-    borderWidth: 1,
-    borderColor: THEME.colors.cardBorder
-  },
-  reasonChipActive: {
-    backgroundColor: THEME.colors.dangerFill,
-    borderColor: THEME.colors.dangerBorder
-  },
-  reasonChipText: {
-    fontFamily: THEME.typography.fonts.semiBold,
-    fontSize: 11.5,
-    color: THEME.colors.textSecondary,
-    includeFontPadding: false
-  },
-  reasonChipTextActive: {
-    color: THEME.colors.danger
-  },
-  errorText: {
-    fontFamily: THEME.typography.fonts.medium,
-    fontSize: 11.5,
-    color: THEME.colors.danger,
-    includeFontPadding: false
-  },
-
-  footerGrid: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingTop: 6
-  },
-  flexBtn: {
-    flex: 1
-  },
-  flexBtnWide: {
-    flex: 1.25
-  },
-  reportGhostBtn: {
-    flex: 1,
-    height: 40,
-    borderRadius: THEME.radius.md,
-    borderWidth: 1,
-    borderColor: THEME.colors.dangerBorder,
-    backgroundColor: 'transparent',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6
-  },
-  reportGhostBtnText: {
-    fontFamily: THEME.typography.fonts.bold,
-    fontSize: 12.5,
-    color: THEME.colors.danger,
     includeFontPadding: false
   }
 });

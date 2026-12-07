@@ -161,32 +161,34 @@ export default function LobbyHeroHeader({
 
         {/* Eyebrow Schedule + Remaining */}
         <View style={styles.eyebrowRow}>
-          <Text style={styles.eyebrowSchedule}>
+          <Text style={styles.eyebrowSchedule} numberOfLines={1}>
             {sportLabel} · {kickoffStr.toUpperCase()}
           </Text>
-          <View
-            style={[
-              styles.remainingPill,
-              status === 'COMPLETED' && {
-                backgroundColor: THEME.colors.successSoft,
-                borderColor: THEME.colors.successBorder
-              },
-              status === 'CANCELLED' && {
-                backgroundColor: THEME.colors.dangerSoft,
-                borderColor: THEME.colors.dangerBorder
-              }
-            ]}
-          >
-            <Text
+          {(status === 'COMPLETED' || remainingStr) ? (
+            <View
               style={[
-                styles.eyebrowRemaining,
-                status === 'COMPLETED' && { color: THEME.colors.success },
-                status === 'CANCELLED' && { color: THEME.colors.danger }
+                styles.remainingPill,
+                status === 'COMPLETED' && {
+                  backgroundColor: THEME.colors.successSoft,
+                  borderColor: THEME.colors.successBorder
+                },
+                status === 'CANCELLED' && {
+                  backgroundColor: THEME.colors.dangerSoft,
+                  borderColor: THEME.colors.dangerBorder
+                }
               ]}
             >
-              {status === 'COMPLETED' ? 'Match Selesai' : remainingStr}
-            </Text>
-          </View>
+              <Text
+                style={[
+                  styles.eyebrowRemaining,
+                  status === 'COMPLETED' && { color: THEME.colors.success },
+                  status === 'CANCELLED' && { color: THEME.colors.danger }
+                ]}
+              >
+                {status === 'COMPLETED' ? 'Match Selesai' : remainingStr}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Match Title */}
@@ -359,9 +361,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 6
   },
   eyebrowSchedule: {
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
     fontFamily: THEME.typography.fonts.extraBold,
     fontSize: 11,
     color: THEME.colors.primary,
@@ -369,6 +375,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false
   },
   remainingPill: {
+    flexShrink: 0,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: THEME.radius.full,
