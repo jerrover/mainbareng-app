@@ -1,17 +1,25 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "Mabar",
+    "slug": "mabar",
+    "scheme": "mabar",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0A0B0E"
+    },
     "ios": {
       "supportsTablet": true
     },
     "android": {
+      "package": "com.mabar.app",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0A0B0E",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -19,6 +27,37 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-status-bar",
+      "expo-notifications",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Mabar membutuhkan akses galeri agar kamu dapat memilih foto profil atau bukti transfer pembayaran.",
+          "cameraPermission": "Mabar membutuhkan akses kamera agar kamu dapat memotret foto profil atau struk pembayaran."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Izinkan Mabar mengakses lokasi Anda untuk mengurutkan venue olahraga terdekat dan mengisi lokasi sesi.",
+          "isAndroidForegroundServiceEnabled": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24,
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "usesCleartextTraffic": false,
+            "extraProguardRules": "-keep class com.google.mlkit.** { *; }\n-keep class red.infinite.reactnativemlkit.** { *; }\n-dontwarn com.google.mlkit.**"
+          }
+        }
+      ]
+    ]
   }
 }

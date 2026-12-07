@@ -19,13 +19,13 @@ describe('Backend Baseline Integration Test', () => {
     expect(html).toContain('mabar://login');
   });
 
-  it('should validate missing session create payload', async () => {
+  it('should require a session token to create a session', async () => {
     const res = await app.request('/api/sessions/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({})
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(401);
     const data = await res.json();
     expect(data.success).toBe(false);
   });

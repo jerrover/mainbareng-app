@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS public.venues (
     rate_hourly_max INTEGER NOT NULL DEFAULT 0 CHECK (rate_hourly_max >= 0),
     contact_whatsapp TEXT,
     maps_url TEXT,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -81,7 +83,7 @@ CREATE TABLE IF NOT EXISTS public.sessions (
     end_time TIMESTAMPTZ,
     max_slots INTEGER NOT NULL CHECK (max_slots > 1),
     min_credit_score INTEGER NOT NULL DEFAULT 70 CHECK (min_credit_score >= 0 AND min_credit_score <= 100),
-    required_skill_level TEXT CHECK (required_skill_level IS NULL OR required_skill_level IN ('Beginner', 'Intermediate', 'Advanced', 'All Levels')),
+    required_skill_level TEXT CHECK (required_skill_level IS NULL OR (char_length(trim(required_skill_level)) > 0 AND char_length(required_skill_level) <= 80)),
     team_format TEXT NOT NULL DEFAULT '2_teams' CHECK (team_format IN ('free_for_all', '2_teams')),
     estimated_cost_total INTEGER NOT NULL DEFAULT 0 CHECK (estimated_cost_total >= 0),
     notes TEXT,
@@ -490,4 +492,166 @@ CREATE POLICY "Invitee can respond to session invite"
     ON public.session_invites FOR UPDATE 
     USING (auth.uid() = invitee_id);
 
+-- ==============================================================================
+-- ATOMIC SESSION LEAVE / CANCELLATION (FR-05, FR-06)
+-- Concurrently releases slot and auto-reopens session from LOCKED to OPEN
+-- ==============================================================================
+CREATE OR REPLACE FUNCTION public.leave_session_atomic(
+    p_session_id UUID,
+    p_user_id UUID,
+    p_reason TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_session RECORD;
+    v_participant RECORD;
+    v_remaining_active INTEGER;
+    v_released_slot INTEGER;
+    v_reopened BOOLEAN := false;
+BEGIN
+    -- 1. Validasi parameter dasar
+    IF p_session_id IS NULL OR p_user_id IS NULL THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'message', 'session_id and user_id are required'
+        );
+    END IF;
 
+    -- 2. Lock baris session untuk mencegah race condition (FOR UPDATE)
+    SELECT * INTO v_session
+    FROM public.sessions
+    WHERE id = p_session_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'message', 'Session not found'
+        );
+    END IF;
+
+    -- 3. Validasi status sesi: hanya OPEN atau LOCKED yang boleh di-leave
+    IF v_session.status NOT IN ('OPEN', 'LOCKED') THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'message', 'Cannot cancel slot on a session that is already ' || v_session.status
+        );
+    END IF;
+
+    -- 4. Guard: Host tidak boleh leave slot biasa (harus cancel session)
+    IF v_session.host_id = p_user_id THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'message', 'Host cannot leave session as participant. Please cancel or reassign the session instead.'
+        );
+    END IF;
+
+    -- 5. Cari partisipasi aktif user (FOR UPDATE)
+    SELECT * INTO v_participant
+    FROM public.session_participants
+    WHERE session_id = p_session_id
+      AND user_id = p_user_id
+      AND attendance_status != 'CANCELLED'
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object(
+            'success', false,
+            'message', 'User is not an active participant in this session'
+        );
+    END IF;
+
+    v_released_slot := v_participant.slot_number;
+
+    -- 6. Batalkan partisipasi: set CANCELLED, catat cancelled_at, dan reset assigned_team
+    UPDATE public.session_participants
+    SET attendance_status = 'CANCELLED',
+        cancelled_at = NOW(),
+        assigned_team = NULL
+    WHERE id = v_participant.id;
+
+    -- 7. Hitung ulang jumlah peserta aktif yang tersisa
+    SELECT COUNT(*) INTO v_remaining_active
+    FROM public.session_participants
+    WHERE session_id = p_session_id
+      AND attendance_status != 'CANCELLED';
+
+    -- 8. Jika sesi tadinya LOCKED, otomatis buka kembali jadi OPEN
+    IF v_session.status = 'LOCKED' AND v_remaining_active < v_session.max_slots THEN
+        UPDATE public.sessions
+        SET status = 'OPEN',
+            updated_at = NOW()
+        WHERE id = p_session_id;
+        v_reopened := true;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'success', true,
+        'message', 'Slot cancelled successfully',
+        'released_slot', v_released_slot,
+        'session_reopened', v_reopened,
+        'remaining_participants', v_remaining_active
+    );
+END;
+$$;
+
+
+
+
+-- ==============================================================================
+-- 9. SESSION CHAT MESSAGES (Scoped per active session, Realtime-enabled)
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS public.session_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id UUID NOT NULL REFERENCES public.sessions(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    message TEXT NOT NULL CHECK (char_length(trim(message)) > 0 AND char_length(message) <= 500),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_session_messages_session_created
+    ON public.session_messages(session_id, created_at DESC);
+
+ALTER TABLE public.session_messages ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Session participants can view session messages" ON public.session_messages;
+CREATE POLICY "Session participants can view session messages"
+    ON public.session_messages FOR SELECT
+    USING (
+        EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.id = session_messages.session_id
+              AND s.host_id = auth.uid()
+        )
+        OR EXISTS (
+            SELECT 1 FROM public.session_participants sp
+            WHERE sp.session_id = session_messages.session_id
+              AND sp.user_id = auth.uid()
+              AND sp.attendance_status != 'CANCELLED'
+        )
+    );
+
+DROP POLICY IF EXISTS "Active participants can send session messages" ON public.session_messages;
+CREATE POLICY "Active participants can send session messages"
+    ON public.session_messages FOR INSERT
+    WITH CHECK (
+        auth.uid() = user_id
+        AND EXISTS (
+            SELECT 1 FROM public.sessions s
+            WHERE s.id = session_messages.session_id
+              AND s.status NOT IN ('COMPLETED', 'CANCELLED')
+              AND (
+                  s.host_id = auth.uid()
+                  OR EXISTS (
+                      SELECT 1 FROM public.session_participants sp
+                      WHERE sp.session_id = s.id
+                        AND sp.user_id = auth.uid()
+                        AND sp.attendance_status != 'CANCELLED'
+                  )
+              )
+        )
+    );

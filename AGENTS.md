@@ -49,7 +49,8 @@ Before authoring any git commit, you MUST execute and pass local verifications:
 
 ## 🎨 3. MOBILE DESIGN SYSTEM CONVENTIONS (LANGUI FUSION)
 
-When implementing React Native / Expo screens or components:
+- **Official Design System Specs:** Refer to [mobile/DESIGN.md](./mobile/DESIGN.md) for full token scales (colors, typography, radius, spatial, and components).
+- **Figma Source of Truth Verification:** Every mobile UI/UX prompt, review, or implementation MUST strictly cross-verify with the official Figma suite (kB2Rxyg0JdTf9qABRR8uxZ, Mabar Master (Draft)) via Figma MCP or extracted specs. Never implement ad-hoc styles without grounding them in the Figma design system and THEME.
 - **NO HARDCODED COLOR CODES**:
   - Always import `THEME` from `src/theme` (or `../theme`).
   - Use semantic color tokens:
@@ -58,6 +59,8 @@ When implementing React Native / Expo screens or components:
     - Surface / Cards: `THEME.colors.card`, `THEME.colors.cardElevated`, `THEME.colors.cardGlass`
     - Borders: `THEME.colors.cardBorder`, `THEME.colors.borderGlass`
     - Status: `THEME.colors.success`, `THEME.colors.warning`, `THEME.colors.danger`
+- **NO LEFT ACCENT BARS ON CARDS**: Hindari garis aksen vertikal di sisi kiri card (`accentEdge` / `borderLeftWidth` stripe). Gunakan corner radius asimetris, eyebrow pill, atau border token `THEME.colors.cardBorder`.
+- **BOTTOM SAFE-AREA INSET MANDATORY**: Dengan Android Edge-to-Edge aktif, seluruh screen, `ScrollView`/`FlatList`, sticky footer, dan modal sheet wajib mengakomodasi `useSafeAreaInsets().bottom` (`paddingBottom`) agar tidak bertabrakan dengan navbar sistem HP.
 - Design aesthetic: **Bento Grid + Glassmorphism** (Langui Fusion), asymmetric corner radius, high contrast dark theme.
 
 ---

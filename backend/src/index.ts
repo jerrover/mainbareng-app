@@ -4,7 +4,11 @@ import { cors } from 'hono/cors';
 import { serve } from '@hono/node-server';
 
 import { sessionRouter } from './routes/sessions';
+import { chatRouter } from './routes/chat';
 import { venueRouter } from './routes/venues';
+import { profileRouter } from './routes/profile';
+import { receiptRouter } from './routes/receipts';
+import { renderResetPasswordPage } from './pages/resetPasswordPage';
 
 dotenv.config();
 
@@ -23,7 +27,9 @@ app.get('/', (c) => {
       health: '/health',
       authConfirmed: '/auth/confirmed',
       venues: '/api/venues',
-      sessions: '/api/sessions'
+      sessions: '/api/sessions',
+      profile: '/api/profile',
+      receipts: '/api/receipts'
     },
     timestamp: new Date().toISOString()
   });
@@ -130,9 +136,23 @@ app.get('/auth/confirmed', (c) => {
 </html>`);
 });
 
+// Halaman reset kata sandi berbasis web (jembatan pengujian tanpa deep link)
+app.get('/auth/reset-password', (c) => {
+  return c.html(
+    renderResetPasswordPage({
+      accessToken: c.req.query('access_token'),
+      refreshToken: c.req.query('refresh_token'),
+      errorDescription: c.req.query('error_description')
+    })
+  );
+});
+
 // Mount Routes
 app.route('/api/sessions', sessionRouter);
+app.route('/api/sessions', chatRouter);
 app.route('/api/venues', venueRouter);
+app.route('/api/profile', profileRouter);
+app.route('/api/receipts', receiptRouter);
 
 const port = Number(process.env.PORT) || 3001;
 

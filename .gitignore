@@ -12,20 +12,41 @@ mobile/android/app/build/
 mobile/android/build/
 mobile/android/local.properties
 
-# Secrets
+# Secrets & Release Keystores
 .env
 .env.local
 backend/.env
 mobile/.env
+*.keystore
+*.jks
+*.p8
+*.p12
 
 # Coverage test artifacts
 coverage/
 backend/coverage/
+
+# Local uploaded receipt references (testing datasets)
+backend/uploads/
+
+# OCR traineddata models
+*.traineddata
+backend/*.traineddata
+
+# Scratch test images and CSV caches
+backend/scripts/*.jpg
+backend/scripts/*.csv
 
 # Local reports & academic drafts
 reports/
 *.pdf
 *.docx
 
-# Wrangler
+# Wrangler & Vercel
 .wrangler/
+.vercel/
+
+# k6 live test user list (dibuat setup-test-users.js, jangan di-commit)
+backend/tests/concurrency/test-users.json
+.vercel
+.env*
