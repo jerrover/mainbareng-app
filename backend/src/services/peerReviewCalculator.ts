@@ -106,7 +106,8 @@ export function computeReputationSessionMetrics(
   for (const row of rows) {
     if (row.attendance_status === 'CANCELLED') continue;
     completedIds.add(row.session_id);
-    if (row.attendance_status === 'ATTENDED') {
+    // Default saat tidak ada review ('CONFIRMED') dianggap hadir tepat waktu, hanya 'NO_SHOW' yang menurunkan rate.
+    if (row.attendance_status !== 'NO_SHOW') {
       attendedIds.add(row.session_id);
     }
   }

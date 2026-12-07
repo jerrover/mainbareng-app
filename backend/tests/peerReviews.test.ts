@@ -804,6 +804,17 @@ describe('Wave 4: Peer Reviews, Credit Mutation, Credit History & Session Status
         total_sessions_completed: 3,
         show_up_rate: 66.67
       });
+
+      // Unreviewed CONFIRMED participants on completed sessions default to attended, not no-show
+      expect(
+        computeReputationSessionMetrics([
+          { session_id: 's1', attendance_status: 'CONFIRMED' },
+          { session_id: 's2', attendance_status: 'ATTENDED' }
+        ])
+      ).toEqual({
+        total_sessions_completed: 2,
+        show_up_rate: 100
+      });
     });
   });
 });

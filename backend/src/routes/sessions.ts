@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { supabase } from '../db/supabase';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
+import { syncPassiveCreditRecoveryForUser } from '../services/creditCalculator';
 import { splitTeams, PlayerInput } from '../services/teamSplitter';
 import {
   buildReviewRuleEntries,
@@ -222,6 +223,8 @@ sessionRouter.post('/join', authMiddleware, async (c) => {
   }
 
   try {
+    await syncPassiveCreditRecoveryForUser(supabase, userId);
+
     // Panggil PostgreSQL Stored Function join_session_atomic di Supabase
     const { data, error } = await supabase.rpc('join_session_atomic', {
       p_session_id: session_id,
@@ -475,6 +478,13 @@ function mapPeerReviewRpcErrorStatus(code?: string): 400 | 403 | 404 | 409 {
 }
 
 async function recalculateParticipantsMetricsForSession(sessionId: string): Promise<void> {
+  // Default: peserta yang masih CONFIRMED saat sesi COMPLETED dianggap hadir (ATTENDED), bukan mangkir.
+  await supabase
+    .from('session_participants')
+    .update({ attendance_status: 'ATTENDED' })
+    .eq('session_id', sessionId)
+    .eq('attendance_status', 'CONFIRMED');
+
   const { data: sessionParticipants, error: spErr } = await supabase
     .from('session_participants')
     .select('user_id')

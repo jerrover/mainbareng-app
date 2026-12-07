@@ -38,6 +38,15 @@ describe('Player OVR & Radar Profiling Service', () => {
       expect(computeFairPlay(reviews)).toBe(62);
     });
 
+    it('computeFairPlay & computeSkillFit: ignore no_show reviews', () => {
+      const reviews = [
+        { attendance: 'on_time' as const, sportsmanship: 'good' as const, level_fit: 'higher' as const },
+        { attendance: 'no_show' as const, sportsmanship: 'okay' as const, level_fit: 'accurate' as const }
+      ];
+      expect(computeFairPlay(reviews)).toBe(100);
+      expect(computeSkillFit([], reviews)).toBe(78);
+    });
+
     it('computeReliability: mirrors credit score within [0, 100]', () => {
       expect(computeReliability(100)).toBe(100);
       expect(computeReliability(70)).toBe(70);

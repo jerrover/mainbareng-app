@@ -112,12 +112,13 @@ export function computeTeamwork(reviews: PeerReviewInput[]): number {
  * good = 100, okay = 65, poor = 20
  */
 export function computeFairPlay(reviews: PeerReviewInput[]): number {
-  if (reviews.length === 0) {
+  const attendedReviews = reviews.filter((r) => r.attendance !== 'no_show');
+  if (attendedReviews.length === 0) {
     return 80; // Baseline pemain baru
   }
 
   let totalPoints = 0;
-  for (const r of reviews) {
+  for (const r of attendedReviews) {
     if (r.sportsmanship === 'good') {
       totalPoints += 100;
     } else if (r.sportsmanship === 'okay') {
@@ -127,7 +128,7 @@ export function computeFairPlay(reviews: PeerReviewInput[]): number {
     }
   }
 
-  return clamp(Math.round(totalPoints / reviews.length), 0, 100);
+  return clamp(Math.round(totalPoints / attendedReviews.length), 0, 100);
 }
 
 /**
@@ -170,14 +171,15 @@ export function computeSkillFit(
   // Normalisasi 1200 pts -> 75
   let baseScore = clamp(Math.round((basePoints / 1600) * 100), 50, 95);
 
-  // Penyesuaian peer review level_fit jika ada
-  if (reviews.length > 0) {
+  // Penyesuaian peer review level_fit jika ada (abaikan review no_show karena pemain tidak bertanding)
+  const attendedReviews = reviews.filter((r) => r.attendance !== 'no_show');
+  if (attendedReviews.length > 0) {
     let delta = 0;
-    for (const r of reviews) {
+    for (const r of attendedReviews) {
       if (r.level_fit === 'higher') delta += 3;
       else if (r.level_fit === 'lower') delta -= 4;
     }
-    const avgDelta = delta / reviews.length;
+    const avgDelta = delta / attendedReviews.length;
     baseScore = clamp(Math.round(baseScore + avgDelta), 0, 100);
   }
 
