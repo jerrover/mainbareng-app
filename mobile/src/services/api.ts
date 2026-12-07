@@ -134,6 +134,8 @@ export interface ApiSession {
     name?: string;
     address?: string;
     maps_url?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
   } | null;
 }
 
