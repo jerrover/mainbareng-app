@@ -16,9 +16,8 @@ import { THEME } from '../theme';
 import { getCostPerPlayer } from '../utils/sessionPricing';
 import { MainTabScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
-import { BentoCard, CustomButton, InputForm, QuotaPips, StatusBadge } from '../components';
+import { BentoCard, CustomButton, InputForm, QuotaPips } from '../components';
 import { api, ApiVenue } from '../services/api';
-import { openDeviceLocationSettings, requestUserLocation, reverseGeocodeLabel } from '../services/location';
 import { useAuthStore } from '../store/authStore';
 import {
   ALL_VENUE_AREAS,
@@ -29,8 +28,6 @@ import {
 type Props = MainTabScreenProps<'Create'>;
 
 type SportType = 'Futsal' | 'Badminton' | 'Basket' | 'MLBB';
-type MatchFormat = 'balanced' | 'casual';
-type VisibilityType = 'public' | 'private';
 type SkillLevelOption = 'Beginner' | 'Intermediate' | 'Advanced';
 
 const SKILL_LEVEL_OPTIONS: SkillLevelOption[] = ['Beginner', 'Intermediate', 'Advanced'];
@@ -212,20 +209,6 @@ function MapPinIcon({ color, size = 15 }: { color: string; size?: number }) {
   );
 }
 
-function GlobeIcon({ color, size = 18 }: { color: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Circle cx="12" cy="12" r="10" stroke={color} strokeWidth={2} />
-      <Path d="M2 12H22" stroke={color} strokeWidth={1.8} />
-      <Path
-        d="M12 2C14.5 4.74 15.92 8.29 16 12C15.92 15.71 14.5 19.26 12 22C9.5 19.26 8.08 15.71 8 12C8.08 8.29 9.5 4.74 12 2Z"
-        stroke={color}
-        strokeWidth={1.8}
-      />
-    </Svg>
-  );
-}
-
 function LockIcon({ color, size = 18 }: { color: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -329,18 +312,15 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const [venueFilterSportOnly, setVenueFilterSportOnly] = useState(true);
   const [venueFilterArea, setVenueFilterArea] = useState<string>(ALL_VENUE_AREAS);
 
-  // Step 1: Info & Format State
+  // Step 1: Info & Kuota State
   const [title, setTitle] = useState('');
   const [sport, setSport] = useState<SportType>('Futsal');
-  const [matchFormat, setMatchFormat] = useState<MatchFormat>('balanced');
   const [quota, setQuota] = useState(10);
-  const [visibility, setVisibility] = useState<VisibilityType>('public');
 
   // Step 2: Lokasi, Jadwal & Biaya State
   const [selectedVenueId, setSelectedVenueId] = useState<string | null>(null);
   const [isCustomVenue, setIsCustomVenue] = useState(false);
   const [customVenueName, setCustomVenueName] = useState('');
-  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
   const [selectedTime, setSelectedTime] = useState('19:00');
   const [customHour, setCustomHour] = useState('19');
@@ -468,8 +448,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     setTitle('');
     setSport('Futsal');
     setQuota(10);
-    setMatchFormat('balanced');
-    setVisibility('public');
     setSelectedDayOffset(0);
     setSelectedTime('19:00');
     setDurationHours(2);
@@ -517,43 +495,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         setSelectedVenueId(matchingVenue.id);
       }
     }
-  };
-
-  const handleDetectCurrentLocation = async () => {
-    if (isDetectingLocation) return;
-    setIsDetectingLocation(true);
-    const result = await requestUserLocation();
-    if (result.status !== 'granted') {
-      setIsDetectingLocation(false);
-      if (result.status === 'error' && result.servicesDisabled) {
-        setAlertConfig({
-          visible: true,
-          type: 'warning',
-          title: 'GPS Perangkat Mati',
-          message: result.message,
-          primaryButtonText: 'Buka Pengaturan GPS',
-          secondaryButtonText: 'Tutup',
-          onConfirm: () => {
-            closeAlert();
-            void openDeviceLocationSettings();
-          }
-        });
-        return;
-      }
-      setAlertConfig({
-        visible: true,
-        type: result.status === 'denied' ? 'warning' : 'info',
-        title: result.status === 'denied' ? 'Izin Lokasi Diperlukan' : 'Lokasi Tidak Tersedia',
-        message: result.message
-      });
-      return;
-    }
-
-    const label = await reverseGeocodeLabel(result.coords);
-    setIsDetectingLocation(false);
-    setCustomVenueName(
-      label ?? `Lokasi GPS (${result.coords.latitude.toFixed(4)}, ${result.coords.longitude.toFixed(4)})`
-    );
   };
 
   // Selected venue object
@@ -610,13 +551,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     setIsCustomVenue(false);
     setIsVenueSheetOpen(false);
   };
-
-  // Format team label cleanly
-  const teamFormatLabel = useMemo(() => {
-    if (matchFormat === 'casual') return 'Casual';
-    if (quota % 2 === 0) return `${quota / 2}v${quota / 2}`;
-    return `${quota}P Party`;
-  }, [matchFormat, quota]);
 
   const orderedSelectedSkillLevels = useMemo(
     () => SKILL_LEVEL_OPTIONS.filter((lvl) => selectedSkillLevels.includes(lvl)),
@@ -743,7 +677,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         max_slots: quota,
         min_credit_score: minCreditScore,
         required_skill_level: resolvedSkillLevelPayload,
-        team_format: matchFormat === 'balanced' ? '2_teams' : 'free_for_all',
+        team_format: '2_teams',
         estimated_cost_total: parsedCost,
         notes: hostNotes.trim() ? hostNotes.trim() : null
       });
@@ -1025,118 +959,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 groups={quota % 2 === 0 ? 2 : 1}
               />
             </BentoCard>
-
-            {/* Format Pertandingan (Segmented Control) */}
-            <View style={styles.fieldSection}>
-              <Text style={styles.fieldEyebrow}>FORMAT TIM</Text>
-              <View style={styles.segmentedTrack}>
-                <TouchableOpacity
-                  style={[
-                    styles.segmentedThumb,
-                    matchFormat === 'balanced' && {
-                      backgroundColor: THEME.colors.primaryMuted,
-                      borderColor: THEME.colors.primaryBorder
-                    }
-                  ]}
-                  activeOpacity={0.85}
-                  onPress={() => setMatchFormat('balanced')}
-                >
-                  <Text
-                    style={[
-                      styles.segmentedText,
-                      matchFormat === 'balanced' && { color: THEME.colors.primary }
-                    ]}
-                  >
-                    {quota % 2 === 0 ? `${quota / 2}v${quota / 2} Seimbang` : 'Auto Seimbang'}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.segmentedThumb,
-                    matchFormat === 'casual' && {
-                      backgroundColor: THEME.colors.primaryMuted,
-                      borderColor: THEME.colors.primaryBorder
-                    }
-                  ]}
-                  activeOpacity={0.85}
-                  onPress={() => setMatchFormat('casual')}
-                >
-                  <Text
-                    style={[
-                      styles.segmentedText,
-                      matchFormat === 'casual' && { color: THEME.colors.primary }
-                    ]}
-                  >
-                    Casual / Bebas
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              <Text style={styles.fieldHelperText}>
-                {matchFormat === 'balanced'
-                  ? 'Tim dibagi rata otomatis berdasarkan OVR pemain saat lobi di-split.'
-                  : 'Pemain bebas memilih dan bertukar tim sendiri di dalam lobi.'}
-              </Text>
-            </View>
-
-            {/* Visibilitas Lobi (Segmented Control) */}
-            <View style={styles.fieldSection}>
-              <View style={styles.fieldHeader}>
-                <Text style={styles.fieldEyebrow}>VISIBILITAS LOBI</Text>
-                <Text style={[styles.visibilityStatusText, { color: THEME.colors.primary }]}>
-                  {visibility === 'public' ? 'Terbuka Umum' : 'Khusus Undangan'}
-                </Text>
-              </View>
-              <View style={styles.segmentedTrack}>
-                <TouchableOpacity
-                  style={[
-                    styles.segmentedThumb,
-                    visibility === 'public' && {
-                      backgroundColor: THEME.colors.primaryMuted,
-                      borderColor: THEME.colors.primaryBorder
-                    }
-                  ]}
-                  activeOpacity={0.85}
-                  onPress={() => setVisibility('public')}
-                >
-                  <GlobeIcon
-                    color={visibility === 'public' ? THEME.colors.primary : THEME.colors.textSecondary}
-                    size={14}
-                  />
-                  <Text
-                    style={[
-                      styles.segmentedText,
-                      visibility === 'public' && { color: THEME.colors.primary }
-                    ]}
-                  >
-                    Publik
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.segmentedThumb,
-                    visibility === 'private' && {
-                      backgroundColor: THEME.colors.primaryMuted,
-                      borderColor: THEME.colors.primaryBorder
-                    }
-                  ]}
-                  activeOpacity={0.85}
-                  onPress={() => setVisibility('private')}
-                >
-                  <LockIcon
-                    color={visibility === 'private' ? THEME.colors.primary : THEME.colors.textSecondary}
-                    size={14}
-                  />
-                  <Text
-                    style={[
-                      styles.segmentedText,
-                      visibility === 'private' && { color: THEME.colors.primary }
-                    ]}
-                  >
-                    Privat (Kode Room)
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
           </View>
         )}
 
@@ -1228,19 +1050,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         </TouchableOpacity>
                       ))}
                     </View>
-                  ) : (
-                    <View style={styles.quickCustomRow}>
-                      <TouchableOpacity
-                        style={styles.quickCustomChip}
-                        disabled={isDetectingLocation}
-                        onPress={handleDetectCurrentLocation}
-                      >
-                        <Text style={[styles.quickCustomChipText, { color: THEME.colors.primary }]}>
-                          {isDetectingLocation ? 'Mendeteksi lokasi...' : 'Gunakan Lokasi Saat Ini'}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
-                  )}
+                  ) : null}
                 </View>
               ) : isLoadingVenues ? (
                 <View style={styles.venueLoadingCard}>
@@ -1681,18 +1491,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             <View style={styles.fieldSection}>
               <Text style={styles.fieldEyebrow}>PRATINJAU KARTU EXPLORE</Text>
               <BentoCard
-                eyebrow={`${sport.toUpperCase()} · ${teamFormatLabel}`}
+                eyebrow={`${sport.toUpperCase()} · ${quota} SLOT`}
                 title={title.trim() || 'Sesi Mabar Baru'}
                 subtitle={`${resolvedVenueName} · ${dayOptions[selectedDayOffset]?.dateStr} · ${selectedTime} WIB`}
                 accentColor={activeSportConfig.color}
-                rightAccessory={
-                  <StatusBadge
-                    label={visibility === 'public' ? 'PUBLIK' : 'PRIVAT'}
-                    variant={visibility === 'public' ? 'brand' : 'neutral'}
-                    tone={visibility === 'public' ? 'solid' : 'soft'}
-                    size="sm"
-                  />
-                }
                 priceLabel="EST. PATUNGAN"
                 priceValue={
                   parsedCost > 0 ? `IDR ${splitPerPerson.toLocaleString('id-ID')} / org` : 'Gratis'
@@ -1713,9 +1515,9 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
               <Text style={styles.fieldEyebrow}>RINGKASAN SESI</Text>
               <View style={styles.ledgerDivider} />
               <View style={styles.ledgerRow}>
-                <Text style={styles.ledgerKey}>Cabang & Format</Text>
+                <Text style={styles.ledgerKey}>Cabang & Kuota</Text>
                 <Text style={styles.ledgerVal}>
-                  {sport} · {teamFormatLabel} ({quota} slot)
+                  {sport} ({quota} slot)
                 </Text>
               </View>
               <View style={styles.ledgerRow}>

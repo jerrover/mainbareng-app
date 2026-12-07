@@ -155,20 +155,6 @@ function MapPinIcon({ color, size = 13 }: { color: string; size?: number }) {
   );
 }
 
-function ShieldIcon({ color, size = 12 }: { color: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-        stroke={color}
-        strokeWidth={1.6}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
 function ArrowRightIcon({ color, size = 16 }: { color: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -747,11 +733,6 @@ export default function ExploreScreen({ navigation }: Props) {
                 size={17}
               />
             </TouchableOpacity>
-
-            <View style={styles.scoreCluster}>
-              <ShieldIcon color={THEME.colors.textMuted} size={12} />
-              <Text style={styles.scoreText}>{profile.creditScore}</Text>
-            </View>
 
             <View style={styles.avatarCircle}>
               <Text style={styles.avatarText}>{profile.initials}</Text>
@@ -1365,18 +1346,6 @@ const styles = StyleSheet.create({
   },
   searchToggleBtnActive: {
     backgroundColor: THEME.colors.primary
-  },
-  scoreCluster: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4
-  },
-  scoreText: {
-    fontFamily: THEME.typography.fonts.semiBold,
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    fontVariant: ['tabular-nums'],
-    includeFontPadding: false
   },
   avatarCircle: {
     width: 32,

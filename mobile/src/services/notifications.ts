@@ -67,6 +67,12 @@ export interface ReminderSessionInput {
 
 type ReminderStage = '24h' | '2h';
 
+function formatKickoffClock(startTimeIso: string): string {
+  const d = new Date(startTimeIso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
+}
+
 async function scheduleStageIfNeeded(
   session: ReminderSessionInput,
   stage: ReminderStage,
@@ -78,12 +84,12 @@ async function scheduleStageIfNeeded(
   if (scheduledKeys.has(key)) return;
 
   const isOneDay = stage === '24h';
-  const title = isOneDay
-    ? `Besok Mabar: ${session.title}`
-    : `2 Jam Lagi Kickoff: ${session.title}`;
+  const clock = formatKickoffClock(session.startTime);
+  const timeSuffix = clock ? ` mulai jam ${clock}` : '';
+  const title = isOneDay ? `Besok main di ${session.venueName}` : '2 jam lagi main';
   const body = isOneDay
-    ? `Jangan lupa jadwal main besok di ${session.venueName}.`
-    : `Siap-siap menuju ${session.venueName}! Datang tepat waktu biar Credit Score aman.`;
+    ? `Sesi ${session.title}${timeSuffix}.`
+    : `${session.title} di ${session.venueName}${timeSuffix}.`;
 
   const trigger: Notifications.NotificationTriggerInput =
     Platform.OS === 'android' && channelReady

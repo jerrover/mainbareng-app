@@ -809,20 +809,15 @@ export default function ProfileScreen({ navigation }: Props) {
           </View>
         )}
 
-        {/* Calm Borderless Logout */}
-        <TouchableOpacity activeOpacity={0.7} style={styles.btnLogoutCalm} onPress={handleSignOut}>
-          <Text style={styles.btnLogoutCalmText}>Keluar Akun</Text>
-        </TouchableOpacity>
-
         <SettingsSheet
           visible={isSettingsOpen}
           initialName={profileData?.fullName || ''}
-          initialPhone={profileData?.phoneNumber || ''}
           email={profileData?.email}
           onClose={() => setIsSettingsOpen(false)}
           onSavedProfile={() => {
             loadProfile();
           }}
+          onSignOut={handleSignOut}
         />
 
         <CustomAlertModal
@@ -1650,19 +1645,6 @@ const styles = StyleSheet.create({
   },
 
   // Calm Borderless Logout
-  btnLogoutCalm: {
-    marginTop: 22,
-    paddingVertical: 12,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  btnLogoutCalmText: {
-    fontFamily: THEME.typography.fonts.bold,
-    fontSize: 13,
-    color: THEME.colors.textMuted,
-    includeFontPadding: false
-  },
-
   // Guest Mode
   guestCard: {
     backgroundColor: THEME.colors.cardElevated,
