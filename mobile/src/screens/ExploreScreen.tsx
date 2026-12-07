@@ -10,15 +10,24 @@ import {
   ActivityIndicator,
   RefreshControl,
   Platform,
+  Linking,
   useWindowDimensions
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Svg, { Path, Circle, Line, Polyline, Rect } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import MainBarengLogo from '../components/MainBarengLogo';
 import { THEME } from '../theme';
 import { MainTabScreenProps } from '../navigation/types';
 import { api, ApiSession } from '../services/api';
+import {
+  calculateDistanceKm,
+  formatDistance,
+  openDeviceLocationSettings,
+  requestUserLocation,
+  UserCoordinates
+} from '../services/location';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 import { formatSessionPrice } from '../utils/sessionPricing';
@@ -142,14 +151,6 @@ function MapPinIcon({ color, size = 13 }: { color: string; size?: number }) {
         strokeLinejoin="round"
       />
       <Circle cx={12} cy={10} r={3} stroke={color} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
-function ChevronDownIcon({ color, size = 12 }: { color: string; size?: number }) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Polyline points="6 9 12 15 18 9" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }
@@ -309,6 +310,49 @@ export default function ExploreScreen({ navigation }: Props) {
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [sortMode, setSortMode] = useState<'time' | 'nearest'>('time');
+  const [userLocation, setUserLocation] = useState<UserCoordinates | null>(null);
+  const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [alertState, setAlertState] = useState<{
+    visible: boolean;
+    type: AlertType;
+    title: string;
+    message: string;
+    primaryButtonText?: string;
+    secondaryButtonText?: string;
+    onPrimaryPress?: () => void;
+  }>({
+    visible: false,
+    type: 'info',
+    title: '',
+    message: ''
+  });
+
+  const closeAlert = useCallback(() => {
+    setAlertState((prev) => ({ ...prev, visible: false }));
+  }, []);
+
+  const showAlert = useCallback(
+    (
+      type: AlertType,
+      title: string,
+      message: string,
+      options?: {
+        primaryButtonText?: string;
+        secondaryButtonText?: string;
+        onPrimaryPress?: () => void;
+      }
+    ) => {
+      setAlertState({
+        visible: true,
+        type,
+        title,
+        message,
+        ...options
+      });
+    },
+    []
+  );
 
   const loadUserProfile = useCallback(async () => {
     if (!user) {
@@ -496,13 +540,101 @@ export default function ExploreScreen({ navigation }: Props) {
     [participantMap]
   );
 
+  const handleSelectSortMode = useCallback(
+    async (mode: 'time' | 'nearest') => {
+      if (mode === 'time') {
+        setSortMode('time');
+        return;
+      }
+
+      if (userLocation) {
+        setSortMode('nearest');
+        return;
+      }
+
+      if (isLocating) return;
+      setIsLocating(true);
+      const result = await requestUserLocation();
+      setIsLocating(false);
+
+      if (result.status === 'granted') {
+        setUserLocation(result.coords);
+        setSortMode('nearest');
+        return;
+      }
+
+      if (result.status === 'denied') {
+        showAlert('warning', 'Izin Lokasi Diperlukan', result.message, {
+          primaryButtonText: 'Buka Pengaturan',
+          onPrimaryPress: () => {
+            closeAlert();
+            void Linking.openSettings();
+          },
+          secondaryButtonText: 'Tutup'
+        });
+        return;
+      }
+
+      if (result.servicesDisabled) {
+        showAlert('warning', 'GPS Perangkat Mati', result.message, {
+          primaryButtonText: 'Buka Pengaturan GPS',
+          onPrimaryPress: () => {
+            closeAlert();
+            void openDeviceLocationSettings();
+          },
+          secondaryButtonText: 'Tutup'
+        });
+        return;
+      }
+
+      showAlert('info', 'Lokasi Tidak Tersedia', result.message);
+    },
+    [userLocation, isLocating, showAlert, closeAlert]
+  );
+
+  const getSessionDistanceKm = useCallback(
+    (s: ApiSession): number | null => {
+      if (!userLocation) return null;
+      const lat = s.venues?.latitude;
+      const lng = s.venues?.longitude;
+      if (typeof lat !== 'number' || typeof lng !== 'number') return null;
+      return calculateDistanceKm(userLocation.latitude, userLocation.longitude, lat, lng);
+    },
+    [userLocation]
+  );
+
+  const compareSessions = useCallback(
+    (a: ApiSession, b: ApiSession): number => {
+      const q = searchQuery.toLowerCase().trim();
+      if (q) {
+        const getRank = (s: ApiSession) => {
+          const title = (s.title || '').toLowerCase();
+          const act = (s.activity_type || '').toLowerCase();
+          return act.includes(q) || title.includes(q) ? 0 : 1;
+        };
+        const rankDiff = getRank(a) - getRank(b);
+        if (rankDiff !== 0) return rankDiff;
+      }
+
+      if (sortMode === 'nearest' && userLocation) {
+        const distA = getSessionDistanceKm(a) ?? Number.POSITIVE_INFINITY;
+        const distB = getSessionDistanceKm(b) ?? Number.POSITIVE_INFINITY;
+        if (distA !== distB) return distA - distB;
+      }
+
+      return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
+    },
+    [searchQuery, sortMode, userLocation, getSessionDistanceKm]
+  );
+
   // Hero "Hampir Penuh": sesi OPEN dengan sisa <= 2 pemain
   const urgentSessions = useMemo(() => {
-    return filteredSessions.filter((s) => {
+    const list = filteredSessions.filter((s) => {
       const { remaining } = getSlotStats(s);
       return s.status === 'OPEN' && remaining > 0 && remaining <= 2;
     });
-  }, [filteredSessions, getSlotStats]);
+    return [...list].sort(compareSessions);
+  }, [filteredSessions, getSlotStats, compareSessions]);
 
   // Split "Hari Ini" vs "Besok / Mendatang"
   const { todaySessions, upcomingSessions } = useMemo(() => {
@@ -524,26 +656,11 @@ export default function ExploreScreen({ navigation }: Props) {
       }
     });
 
-    const q = searchQuery.toLowerCase().trim();
-    const getSearchRank = (s: ApiSession): number => {
-      if (!q) return 0;
-      const title = (s.title || '').toLowerCase();
-      const act = (s.activity_type || '').toLowerCase();
-      if (act.includes(q) || title.includes(q)) return 0;
-      return 1;
-    };
-
-    const compareSessions = (a: ApiSession, b: ApiSession): number => {
-      const rankDiff = getSearchRank(a) - getSearchRank(b);
-      if (rankDiff !== 0) return rankDiff;
-      return new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
-    };
-
     today.sort(compareSessions);
     upcoming.sort(compareSessions);
 
     return { todaySessions: today, upcomingSessions: upcoming };
-  }, [filteredSessions, searchQuery]);
+  }, [filteredSessions, compareSessions]);
 
   const handleOpenLobby = (session: ApiSession) => {
     navigation.navigate('Lobby', {
@@ -552,19 +669,44 @@ export default function ExploreScreen({ navigation }: Props) {
     });
   };
 
-  const stackLocation = screenWidth < 390;
-  const locationButton = (
-    <TouchableOpacity
-      activeOpacity={0.7}
-      style={styles.locationTrigger}
-      onPress={() => fetchSessionsData(true)}
-      accessibilityRole="button"
-      accessibilityLabel="Tangerang"
-    >
-      <MapPinIcon color={THEME.colors.primary} size={13} />
-      <Text style={styles.locationText} numberOfLines={1}>Tangerang</Text>
-      <ChevronDownIcon color={THEME.colors.textMuted} size={12} />
-    </TouchableOpacity>
+  const renderSortSegment = () => (
+    <View style={styles.sortSegment}>
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => void handleSelectSortMode('time')}
+        style={[styles.sortOptionBtn, sortMode === 'time' && styles.sortOptionBtnActive]}
+        accessibilityRole="button"
+        accessibilityState={{ selected: sortMode === 'time' }}
+        accessibilityLabel="Urutkan berdasarkan waktu"
+      >
+        <Text
+          style={[
+            styles.sortOptionText,
+            sortMode === 'time' && styles.sortOptionTextActive
+          ]}
+        >
+          Waktu
+        </Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => void handleSelectSortMode('nearest')}
+        disabled={isLocating}
+        style={[styles.sortOptionBtn, sortMode === 'nearest' && styles.sortOptionBtnActive]}
+        accessibilityRole="button"
+        accessibilityState={{ selected: sortMode === 'nearest' }}
+        accessibilityLabel="Urutkan berdasarkan lokasi terdekat"
+      >
+        <Text
+          style={[
+            styles.sortOptionText,
+            sortMode === 'nearest' && styles.sortOptionTextActive
+          ]}
+        >
+          {isLocating ? 'Mencari...' : 'Terdekat'}
+        </Text>
+      </TouchableOpacity>
+    </View>
   );
 
   return (
@@ -574,12 +716,6 @@ export default function ExploreScreen({ navigation }: Props) {
         <View style={styles.topBarRow}>
           <View style={styles.topBarLeft}>
             <MainBarengLogo compact />
-            {!stackLocation && (
-              <>
-                <View style={styles.topBarDivider} />
-                {locationButton}
-              </>
-            )}
           </View>
 
           {/* Right: Search Toggle + Shield Score + Avatar */}
@@ -611,8 +747,6 @@ export default function ExploreScreen({ navigation }: Props) {
             </View>
           </View>
         </View>
-
-        {stackLocation && <View style={styles.locationRow}>{locationButton}</View>}
 
         {searchOpen && (
           <View style={styles.collapsibleSearchBox}>
@@ -702,15 +836,7 @@ export default function ExploreScreen({ navigation }: Props) {
                       <View style={styles.voltDot} />
                       <Text style={styles.sectionHeading}>Hampir Penuh</Text>
                     </View>
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => {
-                        setSelectedCategory('Semua');
-                        setSearchQuery('');
-                      }}
-                    >
-                      <Text style={styles.sectionActionLink}>Lihat semua</Text>
-                    </TouchableOpacity>
+                    {renderSortSegment()}
                   </View>
 
                   <View style={styles.heroCarouselWrapper}>
@@ -733,6 +859,8 @@ export default function ExploreScreen({ navigation }: Props) {
                     const format = getFormatLabel(s.activity_type, s.max_slots);
                     const timeStr = formatTimeHHMM(s.start_time);
                     const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
+                    const distKm = sortMode === 'nearest' ? getSessionDistanceKm(s) : null;
+                    const distLabel = distKm !== null ? formatDistance(distKm) : '';
                     const stats = getSlotStats(s);
                     const price = formatSessionPrice(s.estimated_cost_total, stats.total);
 
@@ -793,15 +921,22 @@ export default function ExploreScreen({ navigation }: Props) {
                           >
                             {s.title}
                           </Text>
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              styles.heroVenue,
-                              { color: 'rgba(10,11,14,0.75)' }
-                            ]}
-                          >
-                            {venue}
-                          </Text>
+                          <View style={styles.heroVenueRow}>
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                styles.heroVenue,
+                                { color: 'rgba(10,11,14,0.75)' }
+                              ]}
+                            >
+                              {venue}
+                            </Text>
+                            {distLabel ? (
+                              <View style={styles.heroDistPill}>
+                                <Text style={styles.heroDistText}>{distLabel}</Text>
+                              </View>
+                            ) : null}
+                          </View>
                         </View>
 
                         {/* Swiss 3-Col Grid */}
@@ -920,7 +1055,7 @@ export default function ExploreScreen({ navigation }: Props) {
                 <View style={styles.paddedSectionHeader}>
                   <View style={styles.sectionHeaderNoPad}>
                     <Text style={styles.sectionHeading}>Hari Ini</Text>
-                    <Text style={styles.sectionCountMeta}>{todaySessions.length} sesi</Text>
+                    {renderSortSegment()}
                   </View>
                 </View>
               )}
@@ -967,6 +1102,8 @@ export default function ExploreScreen({ navigation }: Props) {
           const format = getFormatLabel(s.activity_type, s.max_slots);
           const timeStr = formatTimeHHMM(s.start_time);
           const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
+          const distKm = sortMode === 'nearest' ? getSessionDistanceKm(s) : null;
+          const distLabel = distKm !== null ? formatDistance(distKm) : '';
           const stats = getSlotStats(s);
           const price = formatSessionPrice(s.estimated_cost_total, stats.total);
           const isLastPlayer = stats.remaining === 1;
@@ -1002,6 +1139,11 @@ export default function ExploreScreen({ navigation }: Props) {
                   <Text numberOfLines={1} style={styles.todayVenueText}>
                     {venue}
                   </Text>
+                  {distLabel ? (
+                    <View style={styles.todayDistPill}>
+                      <Text style={styles.todayDistText}>{distLabel}</Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 {/* Segmented Sport-Colored Quota Pips */}
@@ -1062,7 +1204,7 @@ export default function ExploreScreen({ navigation }: Props) {
             <View style={styles.paddedSection}>
               <View style={styles.sectionHeaderNoPad}>
                 <Text style={styles.sectionHeading}>Besok</Text>
-                <Text style={styles.sectionCountMeta}>{upcomingSessions.length} sesi</Text>
+                {renderSortSegment()}
               </View>
 
               <View style={styles.bentoGrid}>
@@ -1070,6 +1212,8 @@ export default function ExploreScreen({ navigation }: Props) {
                   const sport = getSportLabel(s.activity_type);
                   const timeStr = formatTimeHHMM(s.start_time);
                   const venue = s.venues?.name || s.custom_location || 'Venue Mabar';
+                  const distKm = sortMode === 'nearest' ? getSessionDistanceKm(s) : null;
+                  const distLabel = distKm !== null ? formatDistance(distKm) : '';
                   const stats = getSlotStats(s);
                   const price = formatSessionPrice(s.estimated_cost_total, stats.total);
                   const st = getSportTheme(s.activity_type);
@@ -1097,6 +1241,9 @@ export default function ExploreScreen({ navigation }: Props) {
                         </Text>
                         <Text numberOfLines={1} style={styles.bentoVenue}>
                           {venue}
+                          {distLabel ? (
+                            <Text style={styles.bentoDistText}> · {distLabel}</Text>
+                          ) : null}
                         </Text>
                       </View>
 
@@ -1121,6 +1268,16 @@ export default function ExploreScreen({ navigation }: Props) {
             </View>
           ) : undefined
         }
+      />
+      <CustomAlertModal
+        visible={alertState.visible}
+        type={alertState.type}
+        title={alertState.title}
+        message={alertState.message}
+        primaryButtonText={alertState.primaryButtonText}
+        secondaryButtonText={alertState.secondaryButtonText}
+        onPrimaryPress={alertState.onPrimaryPress ?? closeAlert}
+        onClose={closeAlert}
       />
     </SafeAreaView>
   );
@@ -1156,29 +1313,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center'
   },
-  topBarDivider: {
-    width: 1,
-    height: 16,
-    backgroundColor: THEME.colors.border,
-    marginHorizontal: THEME.spatial.gridUnit * 0.75
-  },
-  locationRow: {
-    alignItems: 'flex-start',
-    marginTop: THEME.spatial.gridUnit * 0.5
-  },
-  locationTrigger: {
-    flexShrink: 1,
-    minWidth: 0,
+  sortSegment: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: 999,
+    padding: 2,
+    gap: 2
   },
-  locationText: {
-    flexShrink: 1,
-    fontFamily: THEME.typography.fonts.medium,
-    fontSize: 13,
-    color: THEME.colors.textSecondary,
+  sortOptionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999
+  },
+  sortOptionBtnActive: {
+    backgroundColor: THEME.colors.primary
+  },
+  sortOptionText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.textMuted,
     includeFontPadding: false
+  },
+  sortOptionTextActive: {
+    color: THEME.colors.textOnPrimary
   },
   topBarRight: {
     flexShrink: 0,
@@ -1474,10 +1634,28 @@ const styles = StyleSheet.create({
     marginTop: 4,
     includeFontPadding: false
   },
+  heroVenueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 3
+  },
   heroVenue: {
+    flexShrink: 1,
     fontFamily: THEME.typography.fonts.medium,
     fontSize: 12,
-    marginTop: 3,
+    includeFontPadding: false
+  },
+  heroDistPill: {
+    backgroundColor: 'rgba(10, 11, 14, 0.14)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999
+  },
+  heroDistText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.textOnPrimary,
     includeFontPadding: false
   },
   heroGrid: {
@@ -1623,6 +1801,20 @@ const styles = StyleSheet.create({
     color: '#B8C0CE',
     includeFontPadding: false
   },
+  todayDistPill: {
+    backgroundColor: 'rgba(213, 255, 64, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(213, 255, 64, 0.28)',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999
+  },
+  todayDistText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11,
+    color: THEME.colors.primary,
+    includeFontPadding: false
+  },
   todayPipsRow: {
     flexDirection: 'row',
     gap: 4,
@@ -1720,6 +1912,10 @@ const styles = StyleSheet.create({
     color: THEME.colors.textMuted,
     marginTop: 4,
     includeFontPadding: false
+  },
+  bentoDistText: {
+    fontFamily: THEME.typography.fonts.bold,
+    color: THEME.colors.primary
   },
   bentoBottomRow: {
     flexDirection: 'row',
