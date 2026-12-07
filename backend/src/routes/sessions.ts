@@ -37,7 +37,7 @@ sessionRouter.get('/', async (c) => {
 
     let query = supabase
       .from('sessions')
-      .select('*, profiles:host_id(full_name, credit_score), venues(name, address)')
+      .select('*, profiles:host_id(full_name, credit_score), venues(name, address, latitude, longitude)')
       .order('start_time', { ascending: true });
 
     if (category) query = query.eq('session_category', category);
