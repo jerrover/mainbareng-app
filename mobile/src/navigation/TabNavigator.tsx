@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Circle, Line, Path, Polygon, Rect } from 'react-native-svg';
 import {
   createBottomTabNavigator,
   BottomTabBarButtonProps
@@ -18,6 +19,66 @@ import VenuesScreen from '../screens/VenuesScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
+
+function ExploreTabIcon({ color, focused }: { color: string; focused: boolean }) {
+  const sw = focused ? 2 : 1.85;
+  return (
+    <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={12} r={9.5} stroke={color} strokeWidth={sw} />
+      <Polygon
+        points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"
+        stroke={color}
+        strokeWidth={sw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+function SessionsTabIcon({ color, focused }: { color: string; focused: boolean }) {
+  const sw = focused ? 2 : 1.85;
+  return (
+    <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+      <Rect x={3} y={5} width={18} height={15} rx={3} stroke={color} strokeWidth={sw} />
+      <Line x1={3} y1={10} x2={21} y2={10} stroke={color} strokeWidth={sw} />
+      <Line x1={8} y1={3} x2={8} y2={7} stroke={color} strokeWidth={sw} strokeLinecap="round" />
+      <Line x1={16} y1={3} x2={16} y2={7} stroke={color} strokeWidth={sw} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+function VenuesTabIcon({ color, focused }: { color: string; focused: boolean }) {
+  const sw = focused ? 2 : 1.85;
+  return (
+    <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 1 1 16 0Z"
+        stroke={color}
+        strokeWidth={sw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle cx={12} cy={10} r={2.8} stroke={color} strokeWidth={sw} />
+    </Svg>
+  );
+}
+
+function ProfileTabIcon({ color, focused }: { color: string; focused: boolean }) {
+  const sw = focused ? 2 : 1.85;
+  return (
+    <Svg width={21} height={21} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={8} r={3.8} stroke={color} strokeWidth={sw} />
+      <Path
+        d="M5 20a7 7 0 0 1 14 0"
+        stroke={color}
+        strokeWidth={sw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
 
 // Custom Center Action FAB with Geometric Plus (Figma 31:10378)
 function CenterActionButton({ onPress }: BottomTabBarButtonProps) {
@@ -79,8 +140,8 @@ export default function TabNavigator() {
         component={ExploreScreen}
         options={{
           tabBarLabel: 'Explore',
-          tabBarIcon: ({ color }) => (
-            <Text style={[styles.tabIcon, { color }]}>🧭</Text>
+          tabBarIcon: ({ color, focused }) => (
+            <ExploreTabIcon color={color} focused={focused} />
           )
         }}
       />
@@ -91,9 +152,9 @@ export default function TabNavigator() {
         component={MySessionsScreen}
         options={{
           tabBarLabel: 'Sesi Saya',
-          tabBarIcon: ({ color }) => (
+          tabBarIcon: ({ color, focused }) => (
             <View style={styles.iconWithBadgeWrap}>
-              <Text style={[styles.tabIcon, { color }]}>🎫</Text>
+              <SessionsTabIcon color={color} focused={focused} />
               {totalUnreadChat > 0 && <View style={styles.chatUnreadDot} />}
               {pendingReviewCount > 0 && (
                 <View style={styles.reviewBadge}>
@@ -124,8 +185,8 @@ export default function TabNavigator() {
         component={VenuesScreen}
         options={{
           tabBarLabel: 'Venues',
-          tabBarIcon: ({ color }) => (
-            <Text style={[styles.tabIcon, { color }]}>📍</Text>
+          tabBarIcon: ({ color, focused }) => (
+            <VenuesTabIcon color={color} focused={focused} />
           )
         }}
       />
@@ -136,8 +197,8 @@ export default function TabNavigator() {
         component={ProfileScreen}
         options={{
           tabBarLabel: 'Profil',
-          tabBarIcon: ({ color }) => (
-            <Text style={[styles.tabIcon, { color }]}>👤</Text>
+          tabBarIcon: ({ color, focused }) => (
+            <ProfileTabIcon color={color} focused={focused} />
           )
         }}
       />
@@ -169,9 +230,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 2,
     includeFontPadding: false
-  },
-  tabIcon: {
-    fontSize: 18
   },
   iconWithBadgeWrap: {
     position: 'relative',
