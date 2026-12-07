@@ -4,6 +4,7 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -12,6 +13,7 @@ import {
   TouchableOpacity,
   View
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Polyline } from 'react-native-svg';
 import { THEME } from '../theme';
@@ -22,6 +24,8 @@ export interface SessionChatViewProps {
   currentUserId?: string;
   isLoading: boolean;
   canSend: boolean;
+  chatClosesAt?: string | null;
+  closeReason?: 'expired' | 'cancelled' | null;
   isSending: boolean;
   onSend: (text: string) => Promise<void>;
   onPressSender?: (message: ApiSessionMessage) => void;
@@ -35,6 +39,47 @@ const QUICK_REPLIES = [
 ];
 
 const CLUSTER_GAP_MS = 5 * 60 * 1000;
+const MONTH_SHORT_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function formatCloseDateShort(iso?: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getDate()} ${MONTH_SHORT_ID[d.getMonth()]}`;
+}
+const URL_SPLIT_REGEX = /(https?:\/\/[^\s]+)/gi;
+const TRAILING_PUNCT_REGEX = /[.,!?;:)\]]+$/;
+
+function splitMessageParts(text: string): Array<{ text: string; url?: string }> {
+  const parts: Array<{ text: string; url?: string }> = [];
+  let lastIndex = 0;
+
+  for (const match of text.matchAll(URL_SPLIT_REGEX)) {
+    const idx = match.index ?? 0;
+    const raw = match[0];
+    if (idx > lastIndex) {
+      parts.push({ text: text.slice(lastIndex, idx) });
+    }
+
+    const trailingMatch = raw.match(TRAILING_PUNCT_REGEX);
+    const trailing = trailingMatch ? trailingMatch[0] : '';
+    const cleanUrl = trailing ? raw.slice(0, -trailing.length) : raw;
+
+    if (cleanUrl) {
+      parts.push({ text: cleanUrl, url: cleanUrl });
+    }
+    if (trailing) {
+      parts.push({ text: trailing });
+    }
+    lastIndex = idx + raw.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push({ text: text.slice(lastIndex) });
+  }
+
+  return parts.length > 0 ? parts : [{ text }];
+}
 
 function formatMessageTime(iso: string): string {
   try {
@@ -101,13 +146,62 @@ export default function SessionChatView({
   currentUserId,
   isLoading,
   canSend,
+  chatClosesAt,
+  closeReason,
   isSending,
   onSend,
   onPressSender
 }: SessionChatViewProps) {
   const insets = useSafeAreaInsets();
   const listRef = useRef<FlatList<ApiSessionMessage>>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [draft, setDraft] = useState('');
+  const [copiedBannerVisible, setCopiedBannerVisible] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyMessage = async (text: string) => {
+    if (!text) return;
+    try {
+      await Clipboard.setStringAsync(text);
+      setCopiedBannerVisible(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedBannerVisible(false);
+      }, 1800);
+    } catch {
+      // Ignore clipboard failure
+    }
+  };
+
+  const handleOpenLink = (url: string) => {
+    Linking.openURL(url).catch(() => {});
+  };
+
+  const renderBubbleText = (text: string) => {
+    const parts = splitMessageParts(text);
+    return (
+      <Text style={styles.bubbleText}>
+        {parts.map((part, idx) =>
+          part.url ? (
+            <Text
+              key={`${idx}-${part.url}`}
+              style={styles.linkText}
+              onPress={() => handleOpenLink(part.url!)}
+            >
+              {part.text}
+            </Text>
+          ) : (
+            <React.Fragment key={idx}>{part.text}</React.Fragment>
+          )
+        )}
+      </Text>
+    );
+  };
 
   const handleSendText = async (raw: string) => {
     const trimmed = raw.trim();
@@ -132,12 +226,18 @@ export default function SessionChatView({
     if (isMine) {
       return (
         <View style={[styles.msgRow, styles.msgRowMine, rowSpacingStyle]}>
-          <View style={[styles.bubble, styles.bubbleMine]}>
-            <Text style={styles.bubbleText}>{item.message}</Text>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            delayLongPress={250}
+            onLongPress={() => void handleCopyMessage(item.message)}
+            style={[styles.bubble, styles.bubbleMine]}
+            accessibilityHint="Tahan untuk menyalin pesan"
+          >
+            {renderBubbleText(item.message)}
             {timeStr ? (
               <Text style={[styles.timeText, styles.timeTextMine]}>{timeStr}</Text>
             ) : null}
-          </View>
+          </TouchableOpacity>
         </View>
       );
     }
@@ -176,20 +276,26 @@ export default function SessionChatView({
             </TouchableOpacity>
           ) : null}
 
-          <View
+          <TouchableOpacity
+            activeOpacity={0.85}
+            delayLongPress={250}
+            onLongPress={() => void handleCopyMessage(item.message)}
             style={[
               styles.bubble,
               styles.bubbleOther,
               clustered && styles.bubbleOtherClustered
             ]}
+            accessibilityHint="Tahan untuk menyalin pesan"
           >
-            <Text style={styles.bubbleText}>{item.message}</Text>
+            {renderBubbleText(item.message)}
             {timeStr ? <Text style={styles.timeText}>{timeStr}</Text> : null}
-          </View>
+          </TouchableOpacity>
         </View>
       </View>
     );
   };
+
+  const closeDateLabel = formatCloseDateShort(chatClosesAt);
 
   return (
     <KeyboardAvoidingView
@@ -197,6 +303,14 @@ export default function SessionChatView({
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
     >
+      {canSend && closeDateLabel ? (
+        <View style={styles.graceNoticeBanner}>
+          <Text style={styles.graceNoticeText}>
+            Obrolan tetap dibuka hingga {closeDateLabel} untuk koordinasi patungan atau info lanjutan.
+          </Text>
+        </View>
+      ) : null}
+
       {isLoading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="small" color={THEME.colors.primary} />
@@ -228,6 +342,14 @@ export default function SessionChatView({
           }
         />
       )}
+
+      {copiedBannerVisible ? (
+        <View style={styles.copiedToastWrap} pointerEvents="none">
+          <View style={styles.copiedToast}>
+            <Text style={styles.copiedToastText}>Pesan disalin</Text>
+          </View>
+        </View>
+      ) : null}
 
       {canSend ? (
         <View style={[styles.composerWrap, { paddingBottom: Math.max(insets.bottom + 10, 14) }]}>
@@ -303,7 +425,9 @@ export default function SessionChatView({
           ]}
         >
           <Text style={styles.closedBannerText}>
-            Obrolan ditutup karena sesi sudah selesai atau dibatalkan.
+            {closeReason === 'cancelled'
+              ? 'Obrolan ditutup (sesi dibatalkan).'
+              : 'Obrolan ditutup (lewat 7 hari).'}
           </Text>
         </View>
       )}
@@ -320,6 +444,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10
+  },
+  graceNoticeBanner: {
+    marginHorizontal: THEME.spatial.screenPaddingHorizontal,
+    marginTop: 10,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: THEME.radius.md,
+    backgroundColor: THEME.colors.primarySoft,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder
+  },
+  graceNoticeText: {
+    fontFamily: THEME.typography.fonts.medium,
+    fontSize: 11.5,
+    lineHeight: 16,
+    color: THEME.colors.primary,
+    includeFontPadding: false
   },
   listContent: {
     paddingHorizontal: THEME.spatial.screenPaddingHorizontal,
@@ -449,6 +591,33 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.colors.text,
     lineHeight: 18,
+    includeFontPadding: false
+  },
+  linkText: {
+    color: THEME.colors.primary,
+    textDecorationLine: 'underline',
+    fontFamily: THEME.typography.fonts.medium
+  },
+  copiedToastWrap: {
+    position: 'absolute',
+    bottom: 112,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 20
+  },
+  copiedToast: {
+    backgroundColor: THEME.colors.cardElevated,
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder,
+    borderRadius: THEME.radius.full,
+    paddingHorizontal: 14,
+    paddingVertical: 7
+  },
+  copiedToastText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 11.5,
+    color: THEME.colors.primary,
     includeFontPadding: false
   },
   timeText: {
