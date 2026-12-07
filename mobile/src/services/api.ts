@@ -1046,7 +1046,12 @@ export const api = {
   async getSessionMessages(
     sessionId: string,
     limit = 50
-  ): Promise<{ messages: ApiSessionMessage[]; can_send: boolean }> {
+  ): Promise<{
+    messages: ApiSessionMessage[];
+    can_send: boolean;
+    chat_closes_at?: string | null;
+    close_reason?: 'expired' | 'cancelled' | null;
+  }> {
     const authHeaders = await getAuthHeader();
     if (!authHeaders.Authorization) {
       throw new Error('Silakan masuk akun terlebih dahulu.');
@@ -1062,7 +1067,9 @@ export const api = {
     }
     return {
       messages: Array.isArray(json.messages) ? json.messages : [],
-      can_send: json.can_send !== false
+      can_send: json.can_send !== false,
+      chat_closes_at: json.chat_closes_at ?? null,
+      close_reason: json.close_reason ?? null
     };
   },
 

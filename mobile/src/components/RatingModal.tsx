@@ -46,7 +46,7 @@ const TEAM_COLOR = { A: '#38BDF8', B: '#F43F5E', NONE: '#8A94A6' } as const;
 const ATTENDANCE_OPTIONS: Array<{ value: ReviewAttendance; label: string; color: string }> = [
   { value: 'on_time', label: 'Tepat Waktu', color: THEME.colors.success },
   { value: 'late', label: 'Telat', color: THEME.colors.warning },
-  { value: 'no_show', label: 'Mangkir', color: THEME.colors.danger }
+  { value: 'no_show', label: 'Gak Dateng', color: THEME.colors.danger }
 ];
 
 const SPORTSMANSHIP_OPTIONS: Array<{
@@ -69,7 +69,7 @@ const REASON_TAGS = ['Nggak sportif', 'Toxic', 'Sering telat', 'Nggak fokus main
 
 function makeDefaultDraft(): DraftEntry {
   return {
-    attendance: null,
+    attendance: 'on_time',
     sportsmanship: null,
     level_fit: null,
     reasons: [],
@@ -109,7 +109,9 @@ export default function RatingModal({
   const ratedCount = useMemo(
     () =>
       Object.values(draft).filter(
-        (d) => d.attendance !== null && d.sportsmanship !== null && d.level_fit !== null
+        (d) =>
+          d.attendance === 'no_show' ||
+          (d.attendance !== null && d.sportsmanship !== null && d.level_fit !== null)
       ).length,
     [draft]
   );
@@ -138,13 +140,15 @@ export default function RatingModal({
     if (!allRated) return;
     const reviews: SubmitReviewItem[] = targets.map((t) => {
       const entry = draft[t.participant_id] || makeDefaultDraft();
-      const reasonPrefix = entry.reasons.length > 0 ? `[Kurang: ${entry.reasons.join(', ')}] ` : '';
-      const composed = `${reasonPrefix}${entry.notes.trim()}`.trim();
+      const isNoShow = entry.attendance === 'no_show';
+      const reasonPrefix =
+        !isNoShow && entry.reasons.length > 0 ? `[Kurang: ${entry.reasons.join(', ')}] ` : '';
+      const composed = isNoShow ? '' : `${reasonPrefix}${entry.notes.trim()}`.trim();
       return {
         target_participant_id: t.participant_id,
-        attendance: entry.attendance as ReviewAttendance,
-        sportsmanship: entry.sportsmanship as ReviewSportsmanship,
-        level_fit: entry.level_fit as ReviewLevelFit,
+        attendance: (entry.attendance || 'on_time') as ReviewAttendance,
+        sportsmanship: (isNoShow ? 'okay' : entry.sportsmanship) as ReviewSportsmanship,
+        level_fit: (isNoShow ? 'accurate' : entry.level_fit) as ReviewLevelFit,
         notes: composed.length > 0 ? composed.slice(0, 500) : null,
         is_guest: t.is_guest
       };
@@ -296,107 +300,111 @@ export default function RatingModal({
                       })}
                     </View>
 
-                    <Text style={styles.fieldLabel}>SPORTIVITAS</Text>
-                    <View style={styles.chipRow}>
-                      {SPORTSMANSHIP_OPTIONS.map((option) => {
-                        const active = entry.sportsmanship === option.value;
-                        return (
-                          <TouchableOpacity
-                            key={option.value}
-                            style={[
-                              styles.chip,
-                              active && {
-                                backgroundColor: option.color + '24',
-                                borderColor: option.color
-                              }
-                            ]}
-                            onPress={() =>
-                              update(target.participant_id, { sportsmanship: option.value })
-                            }
-                            accessibilityRole="button"
-                            accessibilityLabel={option.label}
-                            accessibilityState={{ selected: active }}
-                          >
-                            <Text
-                              style={[
-                                styles.chipText,
-                                active && {
-                                  color: option.color,
-                                  fontFamily: THEME.typography.fonts.bold
-                                }
-                              ]}
-                            >
-                              {option.label}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-
-                    {entry.sportsmanship === 'poor' ? (
-                      <View style={styles.reasonWrap}>
-                        <Text style={styles.reasonLabel}>KENAPA? (OPSIONAL)</Text>
-                        <View style={styles.reasonRow}>
-                          {REASON_TAGS.map((tag) => {
-                            const active = entry.reasons.includes(tag);
+                    {entry.attendance !== 'no_show' ? (
+                      <>
+                        <Text style={styles.fieldLabel}>SPORTIVITAS</Text>
+                        <View style={styles.chipRow}>
+                          {SPORTSMANSHIP_OPTIONS.map((option) => {
+                            const active = entry.sportsmanship === option.value;
                             return (
                               <TouchableOpacity
-                                key={tag}
-                                style={[styles.reasonChip, active && styles.reasonChipActive]}
-                                onPress={() => toggleReason(target.participant_id, tag)}
+                                key={option.value}
+                                style={[
+                                  styles.chip,
+                                  active && {
+                                    backgroundColor: option.color + '24',
+                                    borderColor: option.color
+                                  }
+                                ]}
+                                onPress={() =>
+                                  update(target.participant_id, { sportsmanship: option.value })
+                                }
                                 accessibilityRole="button"
+                                accessibilityLabel={option.label}
                                 accessibilityState={{ selected: active }}
                               >
                                 <Text
-                                  style={[styles.reasonChipText, active && styles.reasonChipTextActive]}
+                                  style={[
+                                    styles.chipText,
+                                    active && {
+                                      color: option.color,
+                                      fontFamily: THEME.typography.fonts.bold
+                                    }
+                                  ]}
                                 >
-                                  {tag}
+                                  {option.label}
                                 </Text>
                               </TouchableOpacity>
                             );
                           })}
                         </View>
-                      </View>
-                    ) : null}
 
-                    <Text style={styles.fieldLabel}>LEVEL MAIN</Text>
-                    <View style={styles.chipRow}>
-                      {LEVEL_OPTIONS.map((option) => {
-                        const active = entry.level_fit === option.value;
-                        return (
+                        {entry.sportsmanship === 'poor' ? (
+                          <View style={styles.reasonWrap}>
+                            <Text style={styles.reasonLabel}>KENAPA? (OPSIONAL)</Text>
+                            <View style={styles.reasonRow}>
+                              {REASON_TAGS.map((tag) => {
+                                const active = entry.reasons.includes(tag);
+                                return (
+                                  <TouchableOpacity
+                                    key={tag}
+                                    style={[styles.reasonChip, active && styles.reasonChipActive]}
+                                    onPress={() => toggleReason(target.participant_id, tag)}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected: active }}
+                                  >
+                                    <Text
+                                      style={[styles.reasonChipText, active && styles.reasonChipTextActive]}
+                                    >
+                                      {tag}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
+                            </View>
+                          </View>
+                        ) : null}
+
+                        <Text style={styles.fieldLabel}>LEVEL MAIN</Text>
+                        <View style={styles.chipRow}>
+                          {LEVEL_OPTIONS.map((option) => {
+                            const active = entry.level_fit === option.value;
+                            return (
+                              <TouchableOpacity
+                                key={option.value}
+                                style={[styles.chip, active && styles.chipLevelActive]}
+                                onPress={() => update(target.participant_id, { level_fit: option.value })}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: active }}
+                              >
+                                <Text style={[styles.chipText, active && styles.chipLevelTextActive]}>
+                                  {option.label}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+
+                        {entry.notesOpen ? (
+                          <TextInput
+                            style={styles.notesInput}
+                            value={entry.notes}
+                            onChangeText={(value) => update(target.participant_id, { notes: value })}
+                            placeholder="Tulis catatan (opsional)"
+                            placeholderTextColor={THEME.colors.textMuted}
+                            maxLength={420}
+                            multiline
+                          />
+                        ) : (
                           <TouchableOpacity
-                            key={option.value}
-                            style={[styles.chip, active && styles.chipLevelActive]}
-                            onPress={() => update(target.participant_id, { level_fit: option.value })}
+                            onPress={() => update(target.participant_id, { notesOpen: true })}
                             accessibilityRole="button"
-                            accessibilityState={{ selected: active }}
                           >
-                            <Text style={[styles.chipText, active && styles.chipLevelTextActive]}>
-                              {option.label}
-                            </Text>
+                            <Text style={styles.notesToggle}>+ Tambah catatan</Text>
                           </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-
-                    {entry.notesOpen ? (
-                      <TextInput
-                        style={styles.notesInput}
-                        value={entry.notes}
-                        onChangeText={(value) => update(target.participant_id, { notes: value })}
-                        placeholder="Tulis catatan (opsional)"
-                        placeholderTextColor={THEME.colors.textMuted}
-                        maxLength={420}
-                        multiline
-                      />
-                    ) : (
-                      <TouchableOpacity
-                        onPress={() => update(target.participant_id, { notesOpen: true })}
-                        accessibilityRole="button"
-                      >
-                        <Text style={styles.notesToggle}>+ Tambah catatan</Text>
-                      </TouchableOpacity>
-                    )}
+                        )}
+                      </>
+                    ) : null}
                   </View>
                 );
               })}
@@ -407,7 +415,7 @@ export default function RatingModal({
           <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
             {!allRated && targets.length > 0 ? (
               <Text style={styles.footerHint}>
-                Pilih kehadiran, sportivitas, dan level main untuk semua peserta.
+                Pilih sportivitas dan level main untuk peserta yang hadir.
               </Text>
             ) : null}
             <CustomButton

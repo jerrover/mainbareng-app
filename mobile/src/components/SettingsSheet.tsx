@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Modal,
   ScrollView,
   StyleSheet,
@@ -13,46 +12,47 @@ import Constants from 'expo-constants';
 import { THEME } from '../theme';
 import CustomButton from './CustomButton';
 import InputForm from './InputForm';
-import { api } from '../services/api';
+import { api, API_BASE_URL } from '../services/api';
+import { supabase } from '../services/supabase';
 
 export interface SettingsSheetProps {
   visible: boolean;
   initialName?: string;
-  initialPhone?: string;
   email?: string;
   onClose: () => void;
   onSavedProfile?: () => void;
+  onSignOut?: () => void;
 }
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+type ResetState = 'idle' | 'sending' | 'sent' | 'error';
 
 export default function SettingsSheet({
   visible,
   initialName = '',
-  initialPhone = '',
   email,
   onClose,
-  onSavedProfile
+  onSavedProfile,
+  onSignOut
 }: SettingsSheetProps) {
   const insets = useSafeAreaInsets();
 
   const [name, setName] = useState(initialName);
-  const [phone, setPhone] = useState(initialPhone);
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
-
+  const [resetState, setResetState] = useState<ResetState>('idle');
+  const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) return;
     setName(initialName);
-    setPhone(initialPhone);
     setSaveState('idle');
     setSaveError(null);
-  }, [visible, initialName, initialPhone]);
+    setResetState('idle');
+    setResetError(null);
+  }, [visible, initialName]);
 
-  const nameChanged = name.trim() !== initialName.trim();
-  const phoneChanged = phone.trim() !== (initialPhone || '').trim();
-  const dirty = nameChanged || phoneChanged;
+  const dirty = name.trim() !== initialName.trim();
   const canSave = dirty && name.trim().length >= 2;
 
   const handleSaveProfile = async () => {
@@ -61,8 +61,7 @@ export default function SettingsSheet({
     setSaveError(null);
     try {
       await api.updateMyProfile({
-        full_name: name.trim(),
-        phone_number: phone.trim() || null
+        full_name: name.trim()
       });
       setSaveState('saved');
       onSavedProfile?.();
@@ -70,6 +69,32 @@ export default function SettingsSheet({
       setSaveState('error');
       setSaveError(err?.message || 'Gagal menyimpan profil.');
     }
+  };
+
+  const handleSendResetPassword = async () => {
+    const trimmedEmail = (email || '').trim();
+    if (!trimmedEmail || resetState === 'sending') return;
+    setResetState('sending');
+    setResetError(null);
+    try {
+      const { error: sbError } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+        redirectTo: `${API_BASE_URL}/auth/reset-password`
+      });
+      if (sbError) {
+        setResetState('error');
+        setResetError(sbError.message || 'Gagal mengirim tautan ubah kata sandi.');
+        return;
+      }
+      setResetState('sent');
+    } catch (err: any) {
+      setResetState('error');
+      setResetError(err?.message || 'Terjadi kesalahan saat menghubungi server.');
+    }
+  };
+
+  const handleLogoutPress = () => {
+    onClose();
+    onSignOut?.();
   };
 
   const appVersion = Constants.expoConfig?.version ?? '1.0.0';
@@ -100,7 +125,10 @@ export default function SettingsSheet({
 
           <ScrollView
             style={styles.body}
-            contentContainerStyle={styles.bodyContent}
+            contentContainerStyle={[
+              styles.bodyContent,
+              { paddingBottom: Math.max(insets.bottom + 18, 28) }
+            ]}
             showsVerticalScrollIndicator={false}
           >
             <Text style={styles.sectionLabel}>PROFIL</Text>
@@ -114,18 +142,6 @@ export default function SettingsSheet({
                 }}
                 placeholder="Nama yang tampil di sesi"
                 maxLength={60}
-              />
-              <InputForm
-                label="NOMOR HANDPHONE"
-                value={phone}
-                onChangeText={(v) => {
-                  setPhone(v.replace(/[^0-9]/g, ''));
-                  if (saveState !== 'idle') setSaveState('idle');
-                }}
-                placeholder="0812xxxxxxx"
-                keyboardType="phone-pad"
-                maxLength={16}
-                helper="Dipakai host untuk menghubungi kamu kalau ada perubahan jadwal."
               />
               {email ? <Text style={styles.emailHint}>Masuk sebagai {email}</Text> : null}
 
@@ -143,19 +159,57 @@ export default function SettingsSheet({
               />
             </View>
 
+            {email ? (
+              <>
+                <Text style={styles.sectionLabel}>KEAMANAN AKUN</Text>
+                <View style={styles.card}>
+                  <Text style={styles.securityDesc}>
+                    Kami akan mengirim tautan untuk mengganti kata sandi ke email terdaftar ({email}).
+                  </Text>
+                  {resetError ? <Text style={styles.errorText}>{resetError}</Text> : null}
+                  {resetState === 'sent' ? (
+                    <Text style={styles.savedText}>
+                      Tautan ubah kata sandi sudah dikirim ke email kamu.
+                    </Text>
+                  ) : null}
+                  <CustomButton
+                    label={
+                      resetState === 'sending'
+                        ? 'Mengirim tautan…'
+                        : resetState === 'sent'
+                        ? 'Kirim Ulang Tautan'
+                        : 'Ubah Kata Sandi'
+                    }
+                    variant="secondary"
+                    size="sm"
+                    onPress={handleSendResetPassword}
+                    disabled={resetState === 'sending'}
+                    loading={resetState === 'sending'}
+                    fullWidth
+                  />
+                </View>
+              </>
+            ) : null}
+
             <Text style={styles.sectionLabel}>TENTANG</Text>
             <View style={styles.card}>
               <View style={styles.infoRow}>
                 <Text style={styles.infoKey}>Versi aplikasi</Text>
                 <Text style={styles.infoValue}>{appVersion}</Text>
               </View>
-              <View style={styles.divider} />
-              <View style={styles.infoRow}>
-                <Text style={styles.infoKey}>Layanan</Text>
-                <Text style={styles.infoValue}>Mabar · IF670</Text>
-              </View>
             </View>
 
+            {onSignOut ? (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={styles.logoutBtn}
+                onPress={handleLogoutPress}
+                accessibilityRole="button"
+                accessibilityLabel="Keluar Akun"
+              >
+                <Text style={styles.logoutBtnText}>Keluar Akun</Text>
+              </TouchableOpacity>
+            ) : null}
           </ScrollView>
         </View>
       </View>
@@ -286,92 +340,11 @@ const styles = StyleSheet.create({
     color: THEME.colors.success,
     includeFontPadding: false
   },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12
-  },
-  rowText: {
-    flex: 1,
-    gap: 2
-  },
-  rowTitle: {
-    fontFamily: THEME.typography.fonts.bold,
-    fontSize: 13.5,
-    color: THEME.colors.text,
-    includeFontPadding: false
-  },
-  rowSubtitle: {
+  securityDesc: {
     fontFamily: THEME.typography.fonts.regular,
-    fontSize: 11.5,
+    fontSize: 12,
     lineHeight: 17,
-    color: THEME.colors.textMuted,
-    includeFontPadding: false
-  },
-  divider: {
-    height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.07)'
-  },
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8
-  },
-  loadingText: {
-    fontFamily: THEME.typography.fonts.regular,
-    fontSize: 12,
-    color: THEME.colors.textMuted,
-    includeFontPadding: false
-  },
-  testRow: {
-    flexDirection: 'row',
-    gap: 8
-  },
-  testBtn: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: 10,
-    backgroundColor: THEME.colors.primarySoft,
-    borderWidth: 1,
-    borderColor: THEME.colors.primaryBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8
-  },
-  testBtnText: {
-    fontFamily: THEME.typography.fonts.bold,
-    fontSize: 12,
-    color: THEME.colors.primary,
-    includeFontPadding: false
-  },
-  testBtnGhost: {
-    minHeight: 42,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: '#1B1F2B',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  testBtnGhostText: {
-    fontFamily: THEME.typography.fonts.semiBold,
-    fontSize: 12,
     color: THEME.colors.textSecondary,
-    includeFontPadding: false
-  },
-  testHint: {
-    fontFamily: THEME.typography.fonts.regular,
-    fontSize: 11,
-    lineHeight: 16,
-    color: THEME.colors.textMuted,
-    includeFontPadding: false
-  },
-  warningText: {
-    fontFamily: THEME.typography.fonts.regular,
-    fontSize: 11.5,
-    lineHeight: 17,
-    color: THEME.colors.warning,
     includeFontPadding: false
   },
   infoRow: {
@@ -391,12 +364,20 @@ const styles = StyleSheet.create({
     color: THEME.colors.text,
     includeFontPadding: false
   },
-  note: {
-    fontFamily: THEME.typography.fonts.regular,
-    fontSize: 11,
-    lineHeight: 17,
-    color: THEME.colors.textMuted,
-    marginTop: 6,
+  logoutBtn: {
+    marginTop: 8,
+    minHeight: 46,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: THEME.colors.dangerBorder,
+    backgroundColor: THEME.colors.dangerFill,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  logoutBtnText: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13.5,
+    color: THEME.colors.danger,
     includeFontPadding: false
   }
 });

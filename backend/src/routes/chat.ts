@@ -5,6 +5,8 @@ import { authMiddleware, AuthVariables } from '../middleware/auth';
 
 export const chatRouter = new Hono<{ Variables: AuthVariables }>();
 
+const CHAT_GRACE_AFTER_COMPLETE_MS = 7 * 24 * 60 * 60 * 1000;
+
 const sessionIdParamSchema = z.object({
   id: z.string().uuid({ message: 'Parameter session_id harus berupa UUID yang valid.' })
 });
@@ -17,10 +19,47 @@ const sendMessageSchema = z.object({
     .max(500, { message: 'Pesan maksimal 500 karakter.' })
 });
 
+function resolveChatWindow(session: any, nowMs: number = Date.now()): {
+  canSend: boolean;
+  chatClosesAt: string | null;
+  closeReason: 'expired' | 'cancelled' | null;
+} {
+  if (session?.status === 'CANCELLED') {
+    return { canSend: false, chatClosesAt: null, closeReason: 'cancelled' };
+  }
+
+  if (session?.status === 'COMPLETED') {
+    const updatedMs = session?.updated_at ? new Date(session.updated_at).getTime() : Number.NaN;
+    const endMs = session?.end_time ? new Date(session.end_time).getTime() : Number.NaN;
+    const startMs = session?.start_time ? new Date(session.start_time).getTime() : Number.NaN;
+    const fallbackStartEndMs = Number.isFinite(startMs)
+      ? startMs + Number(session?.duration_minutes || 60) * 60_000
+      : Number.NaN;
+
+    const completedAtMs = Number.isFinite(updatedMs)
+      ? updatedMs
+      : Number.isFinite(endMs)
+      ? endMs
+      : Number.isFinite(fallbackStartEndMs)
+      ? fallbackStartEndMs
+      : nowMs;
+
+    const closesAtMs = completedAtMs + CHAT_GRACE_AFTER_COMPLETE_MS;
+    const canSend = nowMs < closesAtMs;
+    return {
+      canSend,
+      chatClosesAt: new Date(closesAtMs).toISOString(),
+      closeReason: canSend ? null : 'expired'
+    };
+  }
+
+  return { canSend: true, chatClosesAt: null, closeReason: null };
+}
+
 async function verifySessionMembership(sessionId: string, userId: string) {
   const { data: session, error: sessionErr } = await supabase
     .from('sessions')
-    .select('id, host_id, status')
+    .select('id, host_id, status, updated_at, end_time, start_time, duration_minutes')
     .eq('id', sessionId)
     .maybeSingle();
 
@@ -72,7 +111,8 @@ chatRouter.get('/messages/summary', authMiddleware, async (c) => {
   const user = c.get('user');
 
   try {
-    const [hostedRes, joinedRes] = await Promise.all([
+    const graceCutoffIso = new Date(Date.now() - CHAT_GRACE_AFTER_COMPLETE_MS).toISOString();
+    const [hostedActiveRes, joinedActiveRes, hostedGraceRes, joinedGraceRes] = await Promise.all([
       supabase
         .from('sessions')
         .select('id')
@@ -83,17 +123,36 @@ chatRouter.get('/messages/summary', authMiddleware, async (c) => {
         .select('session_id, sessions!inner(status)')
         .eq('user_id', user.id)
         .neq('attendance_status', 'CANCELLED')
-        .in('sessions.status', ['OPEN', 'LOCKED', 'IN_PROGRESS'])
+        .in('sessions.status', ['OPEN', 'LOCKED', 'IN_PROGRESS']),
+      supabase
+        .from('sessions')
+        .select('id')
+        .eq('host_id', user.id)
+        .eq('status', 'COMPLETED')
+        .gte('updated_at', graceCutoffIso),
+      supabase
+        .from('session_participants')
+        .select('session_id, sessions!inner(status, updated_at)')
+        .eq('user_id', user.id)
+        .neq('attendance_status', 'CANCELLED')
+        .eq('sessions.status', 'COMPLETED')
+        .gte('sessions.updated_at', graceCutoffIso)
     ]);
 
-    if (hostedRes.error) throw hostedRes.error;
-    if (joinedRes.error) throw joinedRes.error;
+    if (hostedActiveRes.error) throw hostedActiveRes.error;
+    if (joinedActiveRes.error) throw joinedActiveRes.error;
 
     const sessionIdSet = new Set<string>();
-    (hostedRes.data || []).forEach((s: any) => {
+    (hostedActiveRes.data || []).forEach((s: any) => {
       if (s?.id) sessionIdSet.add(s.id);
     });
-    (joinedRes.data || []).forEach((p: any) => {
+    (joinedActiveRes.data || []).forEach((p: any) => {
+      if (p?.session_id) sessionIdSet.add(p.session_id);
+    });
+    (hostedGraceRes.data || []).forEach((s: any) => {
+      if (s?.id) sessionIdSet.add(s.id);
+    });
+    (joinedGraceRes.data || []).forEach((p: any) => {
       if (p?.session_id) sessionIdSet.add(p.session_id);
     });
 
@@ -162,12 +221,13 @@ chatRouter.get('/:id/messages', authMiddleware, async (c) => {
       .reverse()
       .map((row) => formatMessageRow(row, access.session.host_id));
 
-    const canSend =
-      access.session.status !== 'COMPLETED' && access.session.status !== 'CANCELLED';
+    const win = resolveChatWindow(access.session);
 
     return c.json({
       success: true,
-      can_send: canSend,
+      can_send: win.canSend,
+      chat_closes_at: win.chatClosesAt,
+      close_reason: win.closeReason,
       messages: chronological
     });
   } catch (err: any) {
@@ -219,11 +279,15 @@ chatRouter.post('/:id/messages', authMiddleware, async (c) => {
       return c.json({ success: false, message: access.message }, access.status);
     }
 
-    if (access.session.status === 'COMPLETED' || access.session.status === 'CANCELLED') {
+    const win = resolveChatWindow(access.session);
+    if (!win.canSend) {
       return c.json(
         {
           success: false,
-          message: 'Obrolan sudah ditutup karena sesi telah selesai atau dibatalkan.'
+          message:
+            win.closeReason === 'cancelled'
+              ? 'Obrolan ditutup (sesi dibatalkan).'
+              : 'Obrolan ditutup (lewat 7 hari).'
         },
         400
       );

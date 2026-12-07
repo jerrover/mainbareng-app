@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { supabase } from '../db/supabase';
 import { authMiddleware, AuthVariables } from '../middleware/auth';
 import { calculateOvrProfile } from '../services/ovrCalculator';
+import { calculatePassiveCreditRecovery } from '../services/creditCalculator';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -149,6 +150,31 @@ profileRouter.get('/me', async (c) => {
       }
 
       return c.json({ success: true, profile: inserted });
+    }
+
+    const now = new Date();
+    const recovery = calculatePassiveCreditRecovery(
+      profile.credit_score,
+      Boolean(profile.is_suspended),
+      profile.updated_at,
+      now
+    );
+
+    if (recovery.changed) {
+      const { error: recoverErr } = await supabase
+        .from('profiles')
+        .update({
+          credit_score: recovery.nextScore,
+          is_suspended: recovery.nextIsSuspended,
+          updated_at: now.toISOString()
+        })
+        .eq('id', user.id);
+
+      if (!recoverErr) {
+        profile.credit_score = recovery.nextScore;
+        profile.is_suspended = recovery.nextIsSuspended;
+        profile.updated_at = now.toISOString();
+      }
     }
 
     return c.json({ success: true, profile });

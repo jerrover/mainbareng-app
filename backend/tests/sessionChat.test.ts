@@ -20,6 +20,7 @@ function createQueryBuilder(result: any) {
     eq: jest.fn().mockReturnThis(),
     neq: jest.fn().mockReturnThis(),
     in: jest.fn().mockReturnThis(),
+    gte: jest.fn().mockReturnThis(),
     order: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     single: jest.fn().mockResolvedValue(result),
@@ -122,11 +123,63 @@ describe('Session Chat Room Routes (/api/sessions/:id/messages)', () => {
     expect(json.messages[1].is_host).toBe(false);
   });
 
-  it('blocks sending message to COMPLETED session with 400', async () => {
+  it('allows sending message to COMPLETED session within 7-day grace window', async () => {
+    const twoDaysAgoIso = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const insertBuilder = createQueryBuilder({
+      data: {
+        id: 'm-grace',
+        session_id: SESSION_ID,
+        user_id: PLAYER_ID,
+        message: 'Patungan udah aman ya',
+        created_at: new Date().toISOString(),
+        profiles: { full_name: 'Jeremy', avatar_url: null }
+      },
+      error: null
+    });
+
     mockFrom.mockImplementation((table: string) => {
       if (table === 'sessions') {
         return createQueryBuilder({
-          data: { id: SESSION_ID, host_id: HOST_ID, status: 'COMPLETED' },
+          data: {
+            id: SESSION_ID,
+            host_id: HOST_ID,
+            status: 'COMPLETED',
+            updated_at: twoDaysAgoIso
+          },
+          error: null
+        });
+      }
+      if (table === 'session_participants') {
+        return createQueryBuilder({ data: { id: 'part-1' }, error: null });
+      }
+      if (table === 'session_messages') {
+        return insertBuilder;
+      }
+      return createQueryBuilder({ data: null, error: null });
+    });
+
+    const res = await app.request(`/api/sessions/${SESSION_ID}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer valid-token'
+      },
+      body: JSON.stringify({ message: 'Patungan udah aman ya' })
+    });
+    expect(res.status).toBe(201);
+  });
+
+  it('blocks sending message to COMPLETED session after 7 days with 400', async () => {
+    const eightDaysAgoIso = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'sessions') {
+        return createQueryBuilder({
+          data: {
+            id: SESSION_ID,
+            host_id: HOST_ID,
+            status: 'COMPLETED',
+            updated_at: eightDaysAgoIso
+          },
           error: null
         });
       }
