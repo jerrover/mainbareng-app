@@ -139,7 +139,7 @@ export default function AuthScreen({ route, navigation }: Props) {
           setCooldown(60);
           showAlert(
             'Verifikasi Email Terkirim',
-            'Silakan cek kotak masuk email kamu untuk konfirmasi aktivasi akun sebelum masuk.',
+            'Silakan cek kotak masuk atau folder spam email kamu untuk konfirmasi aktivasi akun sebelum masuk.',
             'info',
             () => setIsSignUp(false),
             'Mengerti'
@@ -345,7 +345,7 @@ export default function AuthScreen({ route, navigation }: Props) {
           setIsForgotOpen(false);
           showAlert(
             'Cek Email Kamu',
-            `Tautan reset sudah dikirim ke ${sentTo}. Buka tautannya untuk membuat kata sandi baru.`,
+            `Tautan reset sudah dikirim ke ${sentTo}. Cek kotak masuk atau folder spam, lalu buka tautannya untuk membuat kata sandi baru.`,
             'success'
           );
         }}
