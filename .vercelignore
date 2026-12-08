@@ -8,6 +8,7 @@ reports/
 node_modules/
 *.apk
 *.html
+!web/index.html
 *.pdf
 *.docx
 
