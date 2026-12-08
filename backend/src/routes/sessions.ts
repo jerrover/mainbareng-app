@@ -357,11 +357,15 @@ sessionRouter.post('/:id/teams/split', authMiddleware, async (c) => {
     const skillMap = new Map<string, number>();
 
     if (userIds.length > 0 && session.activity_type) {
+      const trimmedActivity = session.activity_type.trim();
+      const activityCandidates = Array.from(
+        new Set([trimmedActivity, trimmedActivity.toLowerCase()])
+      );
       const { data: activityProfiles } = await supabase
         .from('user_activity_profiles')
         .select('user_id, skill_rating_points')
         .in('user_id', userIds)
-        .eq('activity_type', session.activity_type);
+        .in('activity_type', activityCandidates);
 
       if (activityProfiles) {
         for (const act of activityProfiles) {
