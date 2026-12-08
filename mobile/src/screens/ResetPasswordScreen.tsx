@@ -1,17 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { THEME } from '../theme';
 import CustomButton from '../components/CustomButton';
 import InputForm from '../components/InputForm';
+import { useFocusedFieldAutoScroll, useKeyboardLift } from '../hooks/useKeyboardLift';
 import { supabase } from '../services/supabase';
 import type { RootStackScreenProps } from '../navigation/types';
 
@@ -38,6 +39,14 @@ const RULES: Rule[] = [
  * menjadi sesi recovery, jadi kita cukup memanggil updateUser({ password }).
  */
 export default function ResetPasswordScreen({ navigation }: Props) {
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const formYRef = useRef(0);
+  const { keyboardHeight, isKeyboardVisible } = useKeyboardLift();
+  const { registerFieldY, handleFieldFocus, handleFieldBlur } = useFocusedFieldAutoScroll(
+    scrollViewRef,
+    keyboardHeight,
+    20
+  );
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -76,8 +85,15 @@ export default function ResetPasswordScreen({ navigation }: Props) {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
+          ref={scrollViewRef}
           style={styles.flex}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            Platform.OS === 'android' &&
+              isKeyboardVisible && { paddingBottom: keyboardHeight + 32 }
+          ]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.header}>
@@ -101,19 +117,33 @@ export default function ResetPasswordScreen({ navigation }: Props) {
               </Text>
             </View>
           ) : (
-            <View style={styles.form}>
-              <InputForm
-                label="KATA SANDI BARU"
-                value={password}
-                onChangeText={(v) => {
-                  setPassword(v);
-                  if (error) setError(null);
-                }}
-                placeholder="Minimal 8 karakter"
-                secureTextEntry
-                autoCapitalize="none"
-                editable={!submitting}
-              />
+            <View
+              style={styles.form}
+              onLayout={(e) => {
+                formYRef.current = e.nativeEvent.layout.y;
+              }}
+            >
+              <View
+                onLayout={(e) =>
+                  registerFieldY('password', formYRef.current + e.nativeEvent.layout.y)
+                }
+              >
+                <InputForm
+                  label="KATA SANDI BARU"
+                  value={password}
+                  onChangeText={(v) => {
+                    setPassword(v);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Minimal 8 karakter"
+                  secureTextEntry
+                  autoCapitalize="none"
+                  returnKeyType="next"
+                  onFocus={() => handleFieldFocus('password')}
+                  onBlur={() => handleFieldBlur('password')}
+                  editable={!submitting}
+                />
+              </View>
 
               <View style={styles.rules}>
                 {RULES.map((rule) => {
@@ -129,42 +159,54 @@ export default function ResetPasswordScreen({ navigation }: Props) {
                 })}
               </View>
 
-              <InputForm
-                label="ULANGI KATA SANDI"
-                value={confirm}
-                onChangeText={(v) => {
-                  setConfirm(v);
-                  if (error) setError(null);
-                }}
-                placeholder="Ketik ulang kata sandi baru"
-                secureTextEntry
-                autoCapitalize="none"
-                editable={!submitting}
-                error={
-                  confirm.length > 0 && !matches ? 'Kedua kata sandi belum sama.' : error
+              <View
+                onLayout={(e) =>
+                  registerFieldY('confirm', formYRef.current + e.nativeEvent.layout.y)
                 }
-              />
+              >
+                <InputForm
+                  label="ULANGI KATA SANDI"
+                  value={confirm}
+                  onChangeText={(v) => {
+                    setConfirm(v);
+                    if (error) setError(null);
+                  }}
+                  placeholder="Ketik ulang kata sandi baru"
+                  secureTextEntry
+                  autoCapitalize="none"
+                  returnKeyType="done"
+                  onFocus={() => handleFieldFocus('confirm')}
+                  onBlur={() => handleFieldBlur('confirm')}
+                  onSubmitEditing={canSubmit ? handleSubmit : Keyboard.dismiss}
+                  editable={!submitting}
+                  error={
+                    confirm.length > 0 && !matches ? 'Kedua kata sandi belum sama.' : error
+                  }
+                />
+              </View>
             </View>
           )}
         </ScrollView>
 
-        <View style={styles.footer}>
-          {done ? (
-            <CustomButton
-              label="Kembali ke Halaman Masuk"
-              onPress={() => navigation.replace('Auth', { initialMode: 'signin' })}
-              fullWidth
-            />
-          ) : (
-            <CustomButton
-              label="Simpan Kata Sandi"
-              onPress={handleSubmit}
-              loading={submitting}
-              disabled={!canSubmit}
-              fullWidth
-            />
-          )}
-        </View>
+        {(!isKeyboardVisible || done) && (
+          <View style={styles.footer}>
+            {done ? (
+              <CustomButton
+                label="Kembali ke Halaman Masuk"
+                onPress={() => navigation.replace('Auth', { initialMode: 'signin' })}
+                fullWidth
+              />
+            ) : (
+              <CustomButton
+                label="Simpan Kata Sandi"
+                onPress={handleSubmit}
+                loading={submitting}
+                disabled={!canSubmit}
+                fullWidth
+              />
+            )}
+          </View>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

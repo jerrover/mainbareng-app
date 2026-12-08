@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -12,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../theme';
 import CustomButton from './CustomButton';
 import InputForm from './InputForm';
+import { useKeyboardLift } from '../hooks/useKeyboardLift';
 import { supabase } from '../services/supabase';
 import { API_BASE_URL } from '../services/api';
 
@@ -34,6 +37,7 @@ export default function ForgotPasswordSheet({
   onSent
 }: ForgotPasswordSheetProps) {
   const insets = useSafeAreaInsets();
+  const { androidLift, isKeyboardVisible, onContainerLayout } = useKeyboardLift(visible);
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -79,8 +83,9 @@ export default function ForgotPasswordSheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
-        style={styles.overlay}
+        style={[styles.overlay, androidLift > 0 && { paddingBottom: androidLift }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        onLayout={onContainerLayout}
       >
         <View style={styles.sheet}>
           <View style={styles.dragHandle} />
@@ -98,7 +103,10 @@ export default function ForgotPasswordSheet({
             </View>
             <TouchableOpacity
               style={styles.closeBtn}
-              onPress={onClose}
+              onPress={() => {
+                Keyboard.dismiss();
+                onClose();
+              }}
               accessibilityRole="button"
               accessibilityLabel="Tutup"
             >
@@ -106,7 +114,14 @@ export default function ForgotPasswordSheet({
             </TouchableOpacity>
           </View>
 
-          <View style={styles.form}>
+          <ScrollView
+            style={styles.bodyScroll}
+            contentContainerStyle={styles.form}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            bounces={false}
+            showsVerticalScrollIndicator={false}
+          >
             <InputForm
               label="EMAIL"
               value={email}
@@ -117,13 +132,20 @@ export default function ForgotPasswordSheet({
               placeholder="nama@example.com"
               keyboardType="email-address"
               autoCapitalize="none"
+              returnKeyType="send"
+              onSubmitEditing={handleSend}
               editable={!submitting}
               error={error}
               helper="Tautan berlaku sekitar 1 jam dan hanya bisa dipakai sekali."
             />
-          </View>
+          </ScrollView>
 
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 8, 20) }]}>
+          <View
+            style={[
+              styles.footer,
+              { paddingBottom: isKeyboardVisible ? 12 : Math.max(insets.bottom + 8, 20) }
+            ]}
+          >
             <CustomButton
               label="Kirim Tautan Reset"
               onPress={handleSend}
@@ -141,14 +163,16 @@ export default function ForgotPasswordSheet({
                   : undefined
               }
             />
-            <TouchableOpacity
-              style={styles.cancelBtn}
-              onPress={onClose}
-              disabled={submitting}
-              accessibilityRole="button"
-            >
-              <Text style={styles.cancelText}>Batal</Text>
-            </TouchableOpacity>
+            {!isKeyboardVisible && (
+              <TouchableOpacity
+                style={styles.cancelBtn}
+                onPress={onClose}
+                disabled={submitting}
+                accessibilityRole="button"
+              >
+                <Text style={styles.cancelText}>Batal</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -164,6 +188,8 @@ const styles = StyleSheet.create({
   },
   sheet: {
     width: '100%',
+    maxHeight: '90%',
+    flexDirection: 'column',
     backgroundColor: '#161922',
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
@@ -171,6 +197,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(192, 194, 184, 0.18)',
     borderBottomWidth: 0,
     paddingTop: 10
+  },
+  bodyScroll: {
+    flexGrow: 0
   },
   dragHandle: {
     alignSelf: 'center',

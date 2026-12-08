@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +15,7 @@ import Constants from 'expo-constants';
 import { THEME } from '../theme';
 import CustomButton from './CustomButton';
 import InputForm from './InputForm';
+import { useKeyboardLift } from '../hooks/useKeyboardLift';
 import { api, API_BASE_URL } from '../services/api';
 import { supabase } from '../services/supabase';
 import { useProfileStore } from '../store/profileStore';
@@ -37,6 +41,7 @@ export default function SettingsSheet({
   onSignOut
 }: SettingsSheetProps) {
   const insets = useSafeAreaInsets();
+  const { androidLift, isKeyboardVisible, onContainerLayout } = useKeyboardLift(visible);
 
   const [name, setName] = useState(initialName);
   const [saveState, setSaveState] = useState<SaveState>('idle');
@@ -103,7 +108,11 @@ export default function SettingsSheet({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView
+        style={[styles.overlay, androidLift > 0 && { paddingBottom: androidLift }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        onLayout={onContainerLayout}
+      >
         <View style={styles.sheet}>
           <View style={styles.dragHandle} />
 
@@ -117,7 +126,10 @@ export default function SettingsSheet({
             </View>
             <TouchableOpacity
               style={styles.closeBtn}
-              onPress={onClose}
+              onPress={() => {
+                Keyboard.dismiss();
+                onClose();
+              }}
               accessibilityRole="button"
               accessibilityLabel="Tutup pengaturan"
             >
@@ -129,8 +141,10 @@ export default function SettingsSheet({
             style={styles.body}
             contentContainerStyle={[
               styles.bodyContent,
-              { paddingBottom: Math.max(insets.bottom + 18, 28) }
+              { paddingBottom: isKeyboardVisible ? 16 : Math.max(insets.bottom + 18, 28) }
             ]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             <Text style={styles.sectionLabel}>PROFIL</Text>
@@ -144,6 +158,8 @@ export default function SettingsSheet({
                 }}
                 placeholder="Nama yang tampil di sesi"
                 maxLength={60}
+                returnKeyType="done"
+                onSubmitEditing={Keyboard.dismiss}
               />
               {email ? <Text style={styles.emailHint}>Masuk sebagai {email}</Text> : null}
 
@@ -214,7 +230,7 @@ export default function SettingsSheet({
             ) : null}
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
