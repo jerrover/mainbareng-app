@@ -25,6 +25,7 @@ import RatingModal from '../components/RatingModal';
 import PlayerCard from '../components/PlayerCard';
 import PlayerProfileSheet from '../components/PlayerProfileSheet';
 import LobbyHeroHeader from '../components/LobbyHeroHeader';
+import { SkeletonBox, SkeletonCircle, SkeletonGroup } from '../components/Skeleton';
 import { getCostPerPlayer } from '../utils/sessionPricing';
 import SessionChatView from '../components/SessionChatView';
 import StatusBadge from '../components/StatusBadge';
@@ -114,6 +115,36 @@ function formatKickoffTime(isoDateStr?: string | null): { kickoffStr: string; re
   } catch {
     return { kickoffStr: 'Hari Ini, 19:30 WIB', remainingStr: '⏱️ Segera' };
   }
+}
+
+function LobbyPlayerGridSkeleton() {
+  return (
+    <SkeletonGroup label="Memuat daftar pemain..." style={styles.rosterSection}>
+      <View style={styles.playerCardGrid}>
+        {[0, 1, 2, 3].map((idx) => (
+          <View key={idx} style={styles.playerCardGridItem}>
+            <View style={styles.playerSkeletonCard}>
+              <View style={styles.playerSkeletonTop}>
+                <SkeletonCircle size={34} />
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  <SkeletonBox width={28} height={18} />
+                  <SkeletonBox width={36} height={9} />
+                </View>
+              </View>
+              <View style={{ gap: 5 }}>
+                <SkeletonBox width="78%" height={14} />
+                <SkeletonBox width="52%" height={11} />
+              </View>
+              <View style={styles.playerSkeletonRail}>
+                <SkeletonBox width={48} height={10} />
+                <SkeletonBox width={28} height={10} />
+              </View>
+            </View>
+          </View>
+        ))}
+      </View>
+    </SkeletonGroup>
+  );
 }
 
 export default function LobbyScreen({ route, navigation }: Props) {
@@ -1455,103 +1486,166 @@ export default function LobbyScreen({ route, navigation }: Props) {
           />
         }
       >
-        {/* Editorial Match Hero Header (Top Bar + Unified Match Card) */}
-        <LobbyHeroHeader
-          title={currentSession?.title || routeSessionTitle || 'Match Lobby Sesi Mabar'}
-          roomCode={currentSession?.id ? currentSession.id.slice(0, 8).toUpperCase() : 'FTS-089'}
-          status={currentSession?.status || 'OPEN'}
-          activityType={currentSession?.activity_type}
-          kickoffStr={kickoffInfo.kickoffStr}
-          remainingStr={kickoffInfo.remainingStr}
-          venueTitle={venueTitle}
-          minCreditScore={currentSession?.min_credit_score ?? 70}
-          venueTotalCost={venueTotalCost}
-          filledSlots={participants.length}
-          totalSlots={totalSlots}
-          onBack={() => {
-            if (navigation.canGoBack()) {
-              navigation.goBack();
-            } else {
-              navigation.navigate('MainTabs', { screen: 'Explore' });
-            }
-          }}
-          onShare={handleShareInvite}
-          onOpenMaps={handleOpenMaps}
-        />
-
-        {/* Editorial Roster Header & Underline Filter Tabs */}
-        <View style={styles.rosterHeader}>
-          <View style={styles.rosterTitleBox}>
-            <Text style={styles.rosterTitle}>Daftar Pemain</Text>
-            <Text style={styles.rosterCountMeta}>
-              {participants.length}/{totalSlots} terisi
-            </Text>
-          </View>
-
-          {/* Underline Filter Tabs */}
-          <View style={styles.teamTabRow}>
-            <TouchableOpacity
-              style={styles.teamTab}
-              activeOpacity={0.75}
-              onPress={() => setActiveTeamTab('all')}
-            >
-              <Text
-                style={[
-                  styles.teamTabText,
-                  activeTeamTab === 'all' && styles.teamTabTextActive
-                ]}
+        {isLoading && !isRefreshing && !currentSession ? (
+          <SkeletonGroup label="Memuat lobby sesi...">
+            <View style={styles.lobbySkeletonTopBar}>
+              <TouchableOpacity
+                style={styles.lobbySkeletonBackBtn}
+                activeOpacity={0.7}
+                onPress={() => {
+                  if (navigation.canGoBack()) {
+                    navigation.goBack();
+                  } else {
+                    navigation.navigate('MainTabs', { screen: 'Explore' });
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Kembali"
               >
-                Semua ({participants.length})
-              </Text>
-              {activeTeamTab === 'all' && (
-                <View style={[styles.teamTabIndicator, { backgroundColor: THEME.colors.primary }]} />
-              )}
-            </TouchableOpacity>
+                <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+                  <Polyline
+                    points="15 18 9 12 15 6"
+                    stroke="#FFFFFF"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </Svg>
+              </TouchableOpacity>
+              <SkeletonBox width={132} height={28} borderRadius={THEME.radius.full} />
+              <SkeletonCircle size={40} />
+            </View>
 
-            <TouchableOpacity
-              style={styles.teamTab}
-              activeOpacity={0.75}
-              onPress={() => setActiveTeamTab('A')}
-            >
-              <Text
-                style={[
-                  styles.teamTabText,
-                  activeTeamTab === 'A' && { ...styles.teamTabTextActive, color: '#38BDF8' }
-                ]}
-              >
-                Tim A ({participants.filter((p) => p.team === 'A').length})
-              </Text>
-              {activeTeamTab === 'A' && (
-                <View style={[styles.teamTabIndicator, { backgroundColor: '#38BDF8' }]} />
-              )}
-            </TouchableOpacity>
+            <View style={styles.lobbySkeletonHeroCard}>
+              <View style={styles.lobbySkeletonRowBetween}>
+                <SkeletonBox width={138} height={11} />
+                <SkeletonBox width={74} height={20} borderRadius={THEME.radius.xs} />
+              </View>
+              <SkeletonBox width="84%" height={24} style={{ marginTop: 10 }} />
+              <View style={[styles.lobbySkeletonRowBetween, { marginTop: 12 }]}>
+                <SkeletonBox width="62%" height={13} />
+                <SkeletonBox width={58} height={24} borderRadius={THEME.radius.full} />
+              </View>
+              <View style={styles.lobbySkeletonTelemetry}>
+                {[0, 1, 2].map((col) => (
+                  <View key={col} style={styles.lobbySkeletonTelemetryCol}>
+                    <SkeletonBox width={48} height={18} />
+                    <SkeletonBox width={60} height={10} style={{ marginTop: 6 }} />
+                  </View>
+                ))}
+              </View>
+            </View>
 
-            <TouchableOpacity
-              style={styles.teamTab}
-              activeOpacity={0.75}
-              onPress={() => setActiveTeamTab('B')}
-            >
-              <Text
-                style={[
-                  styles.teamTabText,
-                  activeTeamTab === 'B' && { ...styles.teamTabTextActive, color: '#F43F5E' }
-                ]}
-              >
-                Tim B ({participants.filter((p) => p.team === 'B').length})
-              </Text>
-              {activeTeamTab === 'B' && (
-                <View style={[styles.teamTabIndicator, { backgroundColor: '#F43F5E' }]} />
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
+            <View style={styles.rosterHeader}>
+              <View style={styles.rosterTitleBox}>
+                <SkeletonBox width={118} height={16} />
+                <SkeletonBox width={62} height={11} />
+              </View>
+              <View style={styles.lobbySkeletonTabs}>
+                <SkeletonBox width={74} height={14} />
+                <SkeletonBox width={64} height={14} />
+                <SkeletonBox width={64} height={14} />
+              </View>
+            </View>
 
-        {/* Loading Indicator */}
-        {isLoading && !isRefreshing && (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={THEME.colors.primary} />
-            <Text style={styles.loadingText}>Load data, please wait...</Text>
-          </View>
+            <LobbyPlayerGridSkeleton />
+          </SkeletonGroup>
+        ) : (
+          <>
+            {/* Editorial Match Hero Header (Top Bar + Unified Match Card) */}
+            <LobbyHeroHeader
+              title={currentSession?.title || routeSessionTitle || 'Match Lobby Sesi Mabar'}
+              roomCode={currentSession?.id ? currentSession.id.slice(0, 8).toUpperCase() : 'FTS-089'}
+              status={currentSession?.status || 'OPEN'}
+              activityType={currentSession?.activity_type}
+              kickoffStr={kickoffInfo.kickoffStr}
+              remainingStr={kickoffInfo.remainingStr}
+              venueTitle={venueTitle}
+              minCreditScore={currentSession?.min_credit_score ?? 70}
+              venueTotalCost={venueTotalCost}
+              filledSlots={participants.length}
+              totalSlots={totalSlots}
+              onBack={() => {
+                if (navigation.canGoBack()) {
+                  navigation.goBack();
+                } else {
+                  navigation.navigate('MainTabs', { screen: 'Explore' });
+                }
+              }}
+              onShare={handleShareInvite}
+              onOpenMaps={handleOpenMaps}
+            />
+
+            {/* Editorial Roster Header & Underline Filter Tabs */}
+            <View style={styles.rosterHeader}>
+              <View style={styles.rosterTitleBox}>
+                <Text style={styles.rosterTitle}>Daftar Pemain</Text>
+                <Text style={styles.rosterCountMeta}>
+                  {participants.length}/{totalSlots} terisi
+                </Text>
+              </View>
+
+              {/* Underline Filter Tabs */}
+              <View style={styles.teamTabRow}>
+                <TouchableOpacity
+                  style={styles.teamTab}
+                  activeOpacity={0.75}
+                  onPress={() => setActiveTeamTab('all')}
+                >
+                  <Text
+                    style={[
+                      styles.teamTabText,
+                      activeTeamTab === 'all' && styles.teamTabTextActive
+                    ]}
+                  >
+                    Semua ({participants.length})
+                  </Text>
+                  {activeTeamTab === 'all' && (
+                    <View style={[styles.teamTabIndicator, { backgroundColor: THEME.colors.primary }]} />
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.teamTab}
+                  activeOpacity={0.75}
+                  onPress={() => setActiveTeamTab('A')}
+                >
+                  <Text
+                    style={[
+                      styles.teamTabText,
+                      activeTeamTab === 'A' && { ...styles.teamTabTextActive, color: '#38BDF8' }
+                    ]}
+                  >
+                    Tim A ({participants.filter((p) => p.team === 'A').length})
+                  </Text>
+                  {activeTeamTab === 'A' && (
+                    <View style={[styles.teamTabIndicator, { backgroundColor: '#38BDF8' }]} />
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.teamTab}
+                  activeOpacity={0.75}
+                  onPress={() => setActiveTeamTab('B')}
+                >
+                  <Text
+                    style={[
+                      styles.teamTabText,
+                      activeTeamTab === 'B' && { ...styles.teamTabTextActive, color: '#F43F5E' }
+                    ]}
+                  >
+                    Tim B ({participants.filter((p) => p.team === 'B').length})
+                  </Text>
+                  {activeTeamTab === 'B' && (
+                    <View style={[styles.teamTabIndicator, { backgroundColor: '#F43F5E' }]} />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Loading Roster Skeleton */}
+            {isLoading && !isRefreshing && <LobbyPlayerGridSkeleton />}
+          </>
         )}
 
         {/* Player Roster Grid & Slots */}
@@ -2728,16 +2822,77 @@ const styles = StyleSheet.create({
     borderRadius: 2
   },
 
-  // Loading
-  loadingContainer: {
-    paddingVertical: 30,
+  // Loading Skeleton Styles
+  lobbySkeletonTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10
+  },
+  lobbySkeletonBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: THEME.radius.full,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  lobbySkeletonHeroCard: {
+    backgroundColor: THEME.colors.card,
+    borderRadius: THEME.radius.lg,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    padding: 18,
+    marginBottom: 18
+  },
+  lobbySkeletonRowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
     gap: 10
   },
-  loadingText: {
-    fontFamily: THEME.typography.fonts.medium,
-    fontSize: 12,
-    color: THEME.colors.textSecondary
+  lobbySkeletonTelemetry: {
+    flexDirection: 'row',
+    marginTop: 16,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border
+  },
+  lobbySkeletonTelemetryCol: {
+    flex: 1,
+    alignItems: 'center'
+  },
+  lobbySkeletonTabs: {
+    flexDirection: 'row',
+    gap: 22,
+    paddingBottom: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255, 255, 255, 0.08)'
+  },
+  playerSkeletonCard: {
+    flex: 1,
+    minHeight: 132,
+    backgroundColor: THEME.colors.card,
+    borderRadius: THEME.radius.lg,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    padding: 13,
+    justifyContent: 'space-between'
+  },
+  playerSkeletonTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start'
+  },
+  playerSkeletonRail: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border
   },
 
   // Roster Grid Section (Bento Player Cards)

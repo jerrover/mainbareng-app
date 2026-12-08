@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Animated,
   Image,
   Modal,
@@ -17,6 +16,7 @@ import { THEME } from '../theme';
 import { api, ApiPublicPlayerProfile } from '../services/api';
 import RadarChart, { getPointGrade } from './RadarChart';
 import StatusBadge from './StatusBadge';
+import { SkeletonBox, SkeletonCircle, SkeletonGroup } from './Skeleton';
 
 export interface SpotlightPlayerSummary {
   userId?: string;
@@ -295,13 +295,21 @@ export default function PlayerProfileSheet({
             {/* 3-Column Telemetry Strip */}
             <View style={styles.statsStrip}>
               <View style={styles.statCell}>
-                <Text style={styles.statValue}>{loading && !details ? '—' : totalMatches}</Text>
+                {loading && !details ? (
+                  <SkeletonBox width={30} height={16} style={{ marginBottom: 2 }} />
+                ) : (
+                  <Text style={styles.statValue}>{totalMatches}</Text>
+                )}
                 <Text style={styles.statLabel}>Total Match</Text>
               </View>
               <View style={[styles.statCell, styles.statCellMiddle]}>
-                <Text style={[styles.statValue, { color: THEME.colors.success }]}>
-                  {loading && !details ? '—' : `${showUpRate}%`}
-                </Text>
+                {loading && !details ? (
+                  <SkeletonBox width={36} height={16} style={{ marginBottom: 2 }} />
+                ) : (
+                  <Text style={[styles.statValue, { color: THEME.colors.success }]}>
+                    {`${showUpRate}%`}
+                  </Text>
+                )}
                 <Text style={styles.statLabel}>Show-up</Text>
               </View>
               <View style={styles.statCell}>
@@ -342,10 +350,14 @@ export default function PlayerProfileSheet({
                   </View>
 
                   {loading && !details ? (
-                    <View style={styles.loadingBox}>
-                      <ActivityIndicator size="small" color={THEME.colors.primary} />
-                      <Text style={styles.loadingText}>Memuat statistik performa...</Text>
-                    </View>
+                    <SkeletonGroup label="Memuat statistik performa..." style={styles.loadingBox}>
+                      <SkeletonCircle size={Math.round(radarSize * 0.62)} />
+                      <View style={styles.radarSkeletonPills}>
+                        {[0, 1, 2, 3, 4].map((idx) => (
+                          <SkeletonBox key={idx} width={38} height={10} />
+                        ))}
+                      </View>
+                    </SkeletonGroup>
                   ) : details?.ovr_profile?.radar?.length ? (
                     <View style={styles.radarCenter} pointerEvents="none">
                       <RadarChart
@@ -364,7 +376,19 @@ export default function PlayerProfileSheet({
                 {/* Sport & Game Identity List */}
                 <View style={styles.bentoSection}>
                   <Text style={styles.sectionEyebrow}>SPESIALISASI OLAHRAGA</Text>
-                  {details?.activities?.length ? (
+                  {loading && !details ? (
+                    <SkeletonGroup label="Memuat spesialisasi olahraga..." style={styles.activitiesList}>
+                      {[0, 1].map((idx) => (
+                        <View key={idx} style={styles.activityRow}>
+                          <View style={styles.activityInfo}>
+                            <SkeletonBox width={96} height={13} tone="subtle" />
+                            <SkeletonBox width={132} height={11} tone="subtle" style={{ marginTop: 4 }} />
+                          </View>
+                          <SkeletonBox width={74} height={22} borderRadius={THEME.radius.sm} tone="subtle" />
+                        </View>
+                      ))}
+                    </SkeletonGroup>
+                  ) : details?.activities?.length ? (
                     <View style={styles.activitiesList}>
                       {details.activities.map((act) => {
                         const subParts = [
@@ -611,15 +635,15 @@ const styles = StyleSheet.create({
     includeFontPadding: false
   },
   loadingBox: {
-    paddingVertical: 22,
+    paddingVertical: 16,
     alignItems: 'center',
-    gap: 8
+    gap: 14
   },
-  loadingText: {
-    fontFamily: THEME.typography.fonts.medium,
-    fontSize: 11.5,
-    color: THEME.colors.textSecondary,
-    includeFontPadding: false
+  radarSkeletonPills: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 8
   },
   radarCenter: {
     alignItems: 'center',
