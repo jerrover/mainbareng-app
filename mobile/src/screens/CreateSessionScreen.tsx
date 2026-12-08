@@ -32,8 +32,11 @@ import {
 
 type Props = MainTabScreenProps<'Create'>;
 
-type SportType = 'Futsal' | 'Badminton' | 'Basket' | 'MLBB';
+type SportType = 'Futsal' | 'Badminton' | 'Basket' | 'MLBB' | 'Valorant';
 type SkillLevelOption = 'Beginner' | 'Intermediate' | 'Advanced';
+
+const isEsportsSport = (sport: SportType | null): boolean =>
+  sport === 'MLBB' || sport === 'Valorant';
 
 const SKILL_LEVEL_OPTIONS: SkillLevelOption[] = ['Beginner', 'Intermediate', 'Advanced'];
 
@@ -201,10 +204,27 @@ const SPORT_CONFIGS: Record<SportType, SportConfig> = {
       { label: '5-Man', quota: 5 },
       { label: '5v5', quota: 10 }
     ]
+  },
+  Valorant: {
+    id: 'Valorant',
+    label: 'Valorant',
+    subtitle: '5-Stack / Custom 5v5',
+    color: THEME.colors.accent,
+    softBg: THEME.colors.accentSoft,
+    borderColor: THEME.colors.accentBorder,
+    defaultQuota: 5,
+    minQuota: 2,
+    maxQuota: 10,
+    stepQuota: 1,
+    presets: [
+      { label: 'Trio', quota: 3 },
+      { label: '5-Stack', quota: 5 },
+      { label: '5v5', quota: 10 }
+    ]
   }
 };
 
-const SPORT_LIST: SportType[] = ['Futsal', 'Badminton', 'Basket', 'MLBB'];
+const SPORT_LIST: SportType[] = ['Futsal', 'Badminton', 'Basket', 'MLBB', 'Valorant'];
 
 // --- MONOCHROME VECTOR ICONS ---
 function CloseIcon({ color, size = 16 }: { color: string; size?: number }) {
@@ -327,6 +347,18 @@ function SportVectorIcon({ sport, color, size = 18 }: { sport: SportType; color:
         <Circle cx="12" cy="12" r="9.5" stroke={color} strokeWidth={2} />
         <Path d="M2.5 12H21.5M12 2.5V21.5" stroke={color} strokeWidth={1.6} />
         <Path d="M5.5 5.5C8.5 8.5 8.5 15.5 5.5 18.5M18.5 5.5C15.5 8.5 15.5 15.5 18.5 18.5" stroke={color} strokeWidth={1.6} />
+      </Svg>
+    );
+  }
+  if (sport === 'Valorant') {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Circle cx="12" cy="12" r="8" stroke={color} strokeWidth={1.8} />
+        <Line x1="12" y1="2" x2="12" y2="6.5" stroke={color} strokeWidth={2} strokeLinecap="round" />
+        <Line x1="12" y1="17.5" x2="12" y2="22" stroke={color} strokeWidth={2} strokeLinecap="round" />
+        <Line x1="2" y1="12" x2="6.5" y2="12" stroke={color} strokeWidth={2} strokeLinecap="round" />
+        <Line x1="17.5" y1="12" x2="22" y2="12" stroke={color} strokeWidth={2} strokeLinecap="round" />
+        <Circle cx="12" cy="12" r="1.5" fill={color} />
       </Svg>
     );
   }
@@ -634,7 +666,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       return (
         !venueFilterSportOnly ||
         !sport ||
-        sport === 'MLBB' ||
+        isEsportsSport(sport) ||
         v.supported_activities?.some((a) => a.toLowerCase().includes(sport.toLowerCase()))
       );
     });
@@ -866,7 +898,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         host_id: user.id,
         title: title.trim(),
         activity_type: sport,
-        session_category: sport === 'MLBB' ? 'esports' : 'sports',
+        session_category: isEsportsSport(sport) ? 'esports' : 'sports',
         session_mode: selectedDayOffset === 0 ? 'play_now' : 'scheduled',
         venue_id: isCustomVenue ? null : selectedVenueId,
         custom_location: isCustomVenue ? customVenueName.trim() : null,
@@ -1040,7 +1072,9 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 value={title}
                 onChangeText={setTitle}
                 placeholder={
-                  sport === 'MLBB'
+                  sport === 'Valorant'
+                    ? 'Contoh: Push Rank Comp 5-Stack Malam'
+                    : sport === 'MLBB'
                     ? 'Contoh: Push Rank Mythic 5-Man Malam'
                     : `Contoh: ${sport ?? 'Futsal'} Santai Akhir Pekan`
                 }
@@ -1260,7 +1294,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     value={customVenueName}
                     onChangeText={setCustomVenueName}
                     placeholder={
-                      sport === 'MLBB'
+                      isEsportsSport(sport)
                         ? 'Contoh: Online · Discord / Room Custom'
                         : 'Contoh: Lapangan RW 05 Meruya'
                     }
@@ -1269,9 +1303,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     onBlur={() => handleFieldBlur('customVenue')}
                     onSubmitEditing={Keyboard.dismiss}
                   />
-                  {sport === 'MLBB' ? (
+                  {isEsportsSport(sport) ? (
                     <View style={styles.quickCustomRow}>
-                      {['Online · Discord', 'Room Custom MLBB', 'Kafe / Basecamp'].map((preset) => (
+                      {(sport === 'Valorant'
+                        ? ['Online · Discord', 'Custom Lobby Valorant', 'Warnet / Basecamp']
+                        : ['Online · Discord', 'Room Custom MLBB', 'Kafe / Basecamp']
+                      ).map((preset) => (
                         <TouchableOpacity
                           key={preset}
                           style={styles.quickCustomChip}
@@ -2022,7 +2059,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
 
             {/* Filter Chips */}
             <View style={styles.sheetFilterRow}>
-              {sport !== 'MLBB' && (
+              {!isEsportsSport(sport) && (
                 <TouchableOpacity
                   style={[
                     styles.sheetFilterChip,
@@ -2046,7 +2083,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
               <TouchableOpacity
                 style={[
                   styles.sheetFilterChip,
-                  (!venueFilterSportOnly || sport === 'MLBB') && {
+                  (!venueFilterSportOnly || isEsportsSport(sport)) && {
                     borderColor: THEME.colors.primary,
                     backgroundColor: THEME.colors.primaryMuted
                   }
@@ -2056,7 +2093,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 <Text
                   style={[
                     styles.sheetFilterText,
-                    (!venueFilterSportOnly || sport === 'MLBB') && { color: THEME.colors.primary }
+                    (!venueFilterSportOnly || isEsportsSport(sport)) && { color: THEME.colors.primary }
                   ]}
                 >
                   Semua Venue ({venuesList.length})
@@ -2415,10 +2452,12 @@ const styles = StyleSheet.create({
   },
   sportPillsRow: {
     flexDirection: 'row',
-    gap: 6
+    flexWrap: 'wrap',
+    gap: 8
   },
   sportPill: {
     flexGrow: 1,
+    minWidth: '30%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

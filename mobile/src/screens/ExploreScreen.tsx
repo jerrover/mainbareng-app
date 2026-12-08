@@ -192,6 +192,19 @@ function SportWatermark({ sport, dark }: { sport: string; dark: boolean }) {
     );
   }
 
+  if (s.includes('mlbb') || s.includes('valorant')) {
+    return (
+      <Svg width={180} height={180} viewBox="0 0 200 200" fill="none" style={styles.sportWatermark}>
+        <Circle cx={100} cy={100} r={68} stroke={strokeColor} strokeWidth={1} />
+        <Circle cx={100} cy={100} r={36} stroke={strokeColor} strokeWidth={1} strokeDasharray="4 4" />
+        <Line x1={100} y1={16} x2={100} y2={64} stroke={strokeColor} strokeWidth={1} />
+        <Line x1={100} y1={136} x2={100} y2={184} stroke={strokeColor} strokeWidth={1} />
+        <Line x1={16} y1={100} x2={64} y2={100} stroke={strokeColor} strokeWidth={1} />
+        <Line x1={136} y1={100} x2={184} y2={100} stroke={strokeColor} strokeWidth={1} />
+      </Svg>
+    );
+  }
+
   return (
     <Svg width={180} height={180} viewBox="0 0 200 200" fill="none" style={styles.sportWatermark}>
       <Rect x={10} y={10} width={180} height={180} rx={8} stroke={strokeColor} strokeWidth={1} />
@@ -261,14 +274,15 @@ function AvatarFacepile({
   );
 }
 
-const CATEGORIES = ['Semua', 'Futsal', 'Badminton', 'Basket', 'MLBB'];
+const CATEGORIES = ['Semua', 'Futsal', 'Badminton', 'Basket', 'MLBB', 'Valorant'];
 
 const CATEGORY_EMPTY_ICONS: Record<string, string> = {
   Semua: '🏆',
   Futsal: '⚽',
   Badminton: '🏸',
   Basket: '🏀',
-  MLBB: '🎮'
+  MLBB: '🎮',
+  Valorant: '🎯'
 };
 
 export default function ExploreScreen({ navigation }: Props) {
@@ -461,9 +475,10 @@ export default function ExploreScreen({ navigation }: Props) {
     return activeSessions.filter((s) => {
       const matchesCat =
         selectedCategory === 'Semua' ||
-        (s.activity_type &&
-          s.activity_type.toLowerCase().includes(selectedCategory.toLowerCase())) ||
-        (selectedCategory === 'MLBB' && s.session_category === 'esports');
+        Boolean(
+          s.activity_type &&
+            s.activity_type.toLowerCase().includes(selectedCategory.toLowerCase())
+        );
 
       const venueName = s.venues?.name || s.custom_location || '';
       const venueAddress = s.venues?.address || '';
