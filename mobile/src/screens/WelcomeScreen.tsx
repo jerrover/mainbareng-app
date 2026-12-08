@@ -18,6 +18,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import CustomButton from '../components/CustomButton';
 import MainBarengLogo from '../components/MainBarengLogo';
 import { RootStackParamList } from '../navigation/types';
+import { useAuthStore } from '../store/authStore';
 import { THEME } from '../theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Welcome'>;
@@ -112,6 +113,7 @@ export default function WelcomeScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const isFocused = useIsFocused();
+  const session = useAuthStore((s) => s.session);
   const carouselRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const scrollSettled = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [activeSlide, setActiveSlide] = useState(0);
@@ -125,6 +127,15 @@ export default function WelcomeScreen({ navigation }: Props) {
   const slideWidth = contentWidth + 2 * GRID;
   const illustrationHeight = Math.max(144, Math.min(height * 0.24, 216));
   const previousSlideWidth = useRef(slideWidth);
+
+  useEffect(() => {
+    if (isFocused && session) {
+      navigation.reset({
+        index: 0,
+        routes: [{ name: 'MainTabs' }]
+      });
+    }
+  }, [isFocused, session, navigation]);
 
   useEffect(() => {
     let mounted = true;

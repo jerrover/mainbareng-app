@@ -193,7 +193,12 @@ export default function ResetPasswordScreen({ navigation }: Props) {
             {done ? (
               <CustomButton
                 label="Kembali ke Halaman Masuk"
-                onPress={() => navigation.replace('Auth', { initialMode: 'signin' })}
+                onPress={() =>
+                  navigation.reset({
+                    index: 1,
+                    routes: [{ name: 'Welcome' }, { name: 'Auth', params: { initialMode: 'signin' } }]
+                  })
+                }
                 fullWidth
               />
             ) : (

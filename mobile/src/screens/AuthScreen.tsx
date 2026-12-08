@@ -92,6 +92,13 @@ export default function AuthScreen({ route, navigation }: Props) {
     });
   };
 
+  const resetToMainTabs = () => {
+    navigation.reset({
+      index: 0,
+      routes: [{ name: 'MainTabs' }]
+    });
+  };
+
   const handleAuth = async () => {
     const trimmedEmail = email.trim();
     const trimmedPassword = password.trim();
@@ -143,7 +150,7 @@ export default function AuthScreen({ route, navigation }: Props) {
             'Akun Berhasil Dibuat',
             'Selamat datang di MABAR! Akun kamu sudah aktif dan siap digunakan.',
             'success',
-            () => navigation.replace('MainTabs', undefined),
+            resetToMainTabs,
             'Mulai Jelajah'
           );
         } else {
@@ -166,7 +173,7 @@ export default function AuthScreen({ route, navigation }: Props) {
 
         if (data.session) {
           setSession(data.session);
-          navigation.replace('MainTabs', undefined);
+          resetToMainTabs();
         }
       }
     } catch (err: any) {
@@ -239,7 +246,7 @@ export default function AuthScreen({ route, navigation }: Props) {
               style={({ pressed }) => [styles.navButton, pressed && styles.pressed]}
               onPress={() => {
                 if (navigation.canGoBack()) navigation.goBack();
-                else navigation.replace('MainTabs', undefined);
+                else resetToMainTabs();
               }}
             >
               <View style={styles.chevron} />
