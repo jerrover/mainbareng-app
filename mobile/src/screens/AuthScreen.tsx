@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   TextInput,
   Pressable,
   TextInputProps,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ScrollView
@@ -19,6 +20,7 @@ import { RootStackParamList } from '../navigation/types';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
+import { useFocusedFieldAutoScroll, useKeyboardLift } from '../hooks/useKeyboardLift';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Auth'>;
 
@@ -27,9 +29,18 @@ const GRID = THEME.spatial.gridUnit;
 
 export default function AuthScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const authBodyYRef = useRef(0);
+  const formYRef = useRef(0);
   const initialMode = route?.params?.initialMode;
   const [isSignUp, setIsSignUp] = useState(initialMode === 'signup');
   const [isForgotOpen, setIsForgotOpen] = useState(false);
+  const { keyboardHeight, isKeyboardVisible } = useKeyboardLift(!isForgotOpen);
+  const { registerFieldY, handleFieldFocus, handleFieldBlur } = useFocusedFieldAutoScroll(
+    scrollViewRef,
+    keyboardHeight,
+    24
+  );
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -204,16 +215,21 @@ export default function AuthScreen({ route, navigation }: Props) {
       <AuthBackdrop />
       <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
+          ref={scrollViewRef}
           contentContainerStyle={[
             styles.scrollContent,
             {
               paddingTop: Math.max(insets.top, 12),
-              paddingBottom: Math.max(insets.bottom + 24, 44),
+              paddingBottom:
+                Platform.OS === 'android' && isKeyboardVisible
+                  ? keyboardHeight + 32
+                  : Math.max(insets.bottom + 24, 44),
               paddingLeft: Math.max(insets.left, GUTTER),
               paddingRight: Math.max(insets.right, GUTTER)
             }
           ]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.topNav}>
@@ -237,7 +253,12 @@ export default function AuthScreen({ route, navigation }: Props) {
             <View style={styles.navSpacer} aria-hidden />
           </View>
 
-          <View style={styles.authBody}>
+          <View
+            style={styles.authBody}
+            onLayout={(e) => {
+              authBodyYRef.current = e.nativeEvent.layout.y;
+            }}
+          >
             <Text accessibilityRole="header" style={styles.mainTitle}>
               {isSignUp ? 'Buat akun MainBareng' : 'Masuk ke MainBareng'}
             </Text>
@@ -247,61 +268,103 @@ export default function AuthScreen({ route, navigation }: Props) {
                 : 'Masuk untuk menemukan sesi main di dekatmu.'}
             </Text>
 
-            <View style={styles.form}>
+            <View
+              style={styles.form}
+              onLayout={(e) => {
+                formYRef.current = e.nativeEvent.layout.y;
+              }}
+            >
               {isSignUp && (
-                <AuthField
-                  label="Nama lengkap"
-                  placeholder="Nama kamu"
-                  autoCapitalize="words"
-                  autoComplete="name"
-                  value={fullName}
-                  onChangeText={setFullName}
-                  editable={!loading}
-                />
+                <View
+                  onLayout={(e) =>
+                    registerFieldY(
+                      'fullName',
+                      authBodyYRef.current + formYRef.current + e.nativeEvent.layout.y
+                    )
+                  }
+                >
+                  <AuthField
+                    label="Nama lengkap"
+                    placeholder="Nama kamu"
+                    autoCapitalize="words"
+                    autoComplete="name"
+                    value={fullName}
+                    onChangeText={setFullName}
+                    editable={!loading}
+                    returnKeyType="next"
+                    onFocus={() => handleFieldFocus('fullName')}
+                    onBlur={() => handleFieldBlur('fullName')}
+                  />
+                </View>
               )}
 
-              <AuthField
-                label="Email"
-                placeholder="Masukkan email anda"
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="email"
-                value={email}
-                onChangeText={setEmail}
-                editable={!loading}
-              />
+              <View
+                onLayout={(e) =>
+                  registerFieldY(
+                    'email',
+                    authBodyYRef.current + formYRef.current + e.nativeEvent.layout.y
+                  )
+                }
+              >
+                <AuthField
+                  label="Email"
+                  placeholder="Masukkan email anda"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  value={email}
+                  onChangeText={setEmail}
+                  editable={!loading}
+                  returnKeyType="next"
+                  onFocus={() => handleFieldFocus('email')}
+                  onBlur={() => handleFieldBlur('email')}
+                />
+              </View>
 
-              <AuthField
-                label="Kata sandi"
-                placeholder="Ketik kata sandi anda"
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete={isSignUp ? 'new-password' : 'current-password'}
-                secureTextEntry={!showPassword}
-                value={password}
-                onChangeText={setPassword}
-                editable={!loading}
-                labelAction={!isSignUp && (
+              <View
+                onLayout={(e) =>
+                  registerFieldY(
+                    'password',
+                    authBodyYRef.current + formYRef.current + e.nativeEvent.layout.y
+                  )
+                }
+              >
+                <AuthField
+                  label="Kata sandi"
+                  placeholder="Ketik kata sandi anda"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                  secureTextEntry={!showPassword}
+                  value={password}
+                  onChangeText={setPassword}
+                  editable={!loading}
+                  returnKeyType="done"
+                  onSubmitEditing={Keyboard.dismiss}
+                  onFocus={() => handleFieldFocus('password')}
+                  onBlur={() => handleFieldBlur('password')}
+                  labelAction={!isSignUp && (
+                    <Pressable
+                      accessibilityRole="button"
+                      hitSlop={GRID}
+                      onPress={() => setIsForgotOpen(true)}
+                      style={({ pressed }) => pressed && styles.pressed}
+                    >
+                      <Text style={styles.forgotLink}>Lupa kata sandi?</Text>
+                    </Pressable>
+                  )}
+                >
                   <Pressable
                     accessibilityRole="button"
-                    hitSlop={GRID}
-                    onPress={() => setIsForgotOpen(true)}
-                    style={({ pressed }) => pressed && styles.pressed}
+                    accessibilityLabel={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    style={({ pressed }) => [styles.revealButton, pressed && styles.pressed]}
                   >
-                    <Text style={styles.forgotLink}>Lupa kata sandi?</Text>
+                    <Text style={styles.revealLabel}>{showPassword ? 'Sembunyikan' : 'Lihat'}</Text>
                   </Pressable>
-                )}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                  onPress={() => setShowPassword((prev) => !prev)}
-                  style={({ pressed }) => [styles.revealButton, pressed && styles.pressed]}
-                >
-                  <Text style={styles.revealLabel}>{showPassword ? 'Sembunyikan' : 'Lihat'}</Text>
-                </Pressable>
-              </AuthField>
+                </AuthField>
+              </View>
 
               <CustomButton
                 label={isSignUp && cooldown > 0 ? `Tunggu (${cooldown}s)` : isSignUp ? 'Buat akun' : 'Masuk'}
@@ -389,8 +452,14 @@ function AuthField({
           placeholderTextColor={THEME.colors.textMuted}
           selectionColor={THEME.colors.primary}
           cursorColor={THEME.colors.primary}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={(e) => {
+            setFocused(true);
+            inputProps.onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            inputProps.onBlur?.(e);
+          }}
         />
         {children}
       </View>

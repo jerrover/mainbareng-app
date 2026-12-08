@@ -22,6 +22,7 @@ import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { BentoCard, CustomButton, InputForm, QuotaPips } from '../components';
 import { api, ApiVenue } from '../services/api';
 import { useAuthStore } from '../store/authStore';
+import { useKeyboardLift } from '../hooks/useKeyboardLift';
 import {
   ALL_VENUE_AREAS,
   buildVenueAreaOptions,
@@ -318,6 +319,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const [venueSearch, setVenueSearch] = useState('');
   const [venueFilterSportOnly, setVenueFilterSportOnly] = useState(true);
   const [venueFilterArea, setVenueFilterArea] = useState<string>(ALL_VENUE_AREAS);
+  const {
+    androidLift: venueModalAndroidLift,
+    onContainerLayout: onVenueModalLayout
+  } = useKeyboardLift(isVenueSheetOpen);
 
   // Step 1: Info & Kuota State
   const [title, setTitle] = useState('');
@@ -1696,8 +1701,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         onRequestClose={() => setIsVenueSheetOpen(false)}
       >
         <KeyboardAvoidingView
-          style={styles.flexContainer}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={[
+            styles.flexContainer,
+            venueModalAndroidLift > 0 && { paddingBottom: venueModalAndroidLift }
+          ]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          onLayout={onVenueModalLayout}
         >
           <Pressable style={styles.sheetBackdrop} onPress={() => setIsVenueSheetOpen(false)}>
           <Pressable

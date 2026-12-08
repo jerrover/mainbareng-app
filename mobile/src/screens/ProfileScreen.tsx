@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,10 @@ import {
   Pressable,
   TextInput,
   Image,
-  Linking
+  Linking,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import { CompositeScreenProps } from '@react-navigation/native';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
@@ -29,6 +32,7 @@ import SettingsSheet from '../components/SettingsSheet';
 import RadarChart from '../components/RadarChart';
 import { api, ApiAnonymousReview, ApiCreditTransaction, ApiOvrProfile } from '../services/api';
 import { AvatarPickSource, pickAndUploadAvatar, removeAvatar } from '../services/avatarUpload';
+import { useFocusedFieldAutoScroll, useKeyboardLift } from '../hooks/useKeyboardLift';
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Profile'>,
@@ -170,6 +174,18 @@ export default function ProfileScreen({ navigation }: Props) {
 
   // Activity Profile Editor Bottom Sheet
   const [isActivitySheetOpen, setIsActivitySheetOpen] = useState(false);
+  const activityScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const {
+    keyboardHeight: activityKeyboardHeight,
+    androidLift: activityAndroidLift,
+    isKeyboardVisible: isActivityKeyboardVisible,
+    onContainerLayout: onActivityModalLayout
+  } = useKeyboardLift(isActivitySheetOpen);
+  const {
+    registerFieldY: registerActivityFieldY,
+    handleFieldFocus: handleActivityFieldFocus,
+    handleFieldBlur: handleActivityFieldBlur
+  } = useFocusedFieldAutoScroll(activityScrollRef, activityKeyboardHeight, 16);
   const [isAvatarSheetOpen, setIsAvatarSheetOpen] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarImageFailed, setAvatarImageFailed] = useState(false);
@@ -956,128 +972,160 @@ export default function ProfileScreen({ navigation }: Props) {
         animationType="slide"
         onRequestClose={() => setIsActivitySheetOpen(false)}
       >
-        <Pressable style={styles.sheetBackdrop} onPress={() => setIsActivitySheetOpen(false)}>
-          <Pressable
-            style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 12, 20) }]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>Atur Cabor &amp; Role</Text>
-              <TouchableOpacity
-                style={styles.sheetCloseBtn}
-                onPress={() => setIsActivitySheetOpen(false)}
-              >
-                <CloseIcon color={THEME.colors.text} size={15} />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.sheetLabel}>CABANG OLAHRAGA</Text>
-            <View style={styles.sheetPillRow}>
-              {SPORT_OPTIONS.map((sp) => {
-                const active = editSport === sp;
-                return (
-                  <TouchableOpacity
-                    key={sp}
-                    style={[styles.sheetChip, active && styles.sheetChipActive]}
-                    onPress={() => {
-                      setEditSport(sp);
-                      setEditRole(ROLE_PRESETS[sp][0]);
-                    }}
-                  >
-                    <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
-                      {sp.toUpperCase()}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <Text style={styles.sheetLabel}>LEVEL MAIN</Text>
-            <View style={styles.sheetPillRow}>
-              {LEVEL_OPTIONS.map((lvl) => {
-                const active = editLevel === lvl;
-                return (
-                  <TouchableOpacity
-                    key={lvl}
-                    style={[styles.sheetChip, active && styles.sheetChipActive]}
-                    onPress={() => setEditLevel(lvl)}
-                  >
-                    <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
-                      {lvl}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <Text style={styles.sheetLabel}>POSISI / ROLE FAVORIT</Text>
-            <View style={styles.sheetPillWrap}>
-              {ROLE_PRESETS[editSport].map((r) => {
-                const active = editRole === r;
-                return (
-                  <TouchableOpacity
-                    key={r}
-                    style={[styles.sheetChipSmall, active && styles.sheetChipActive]}
-                    onPress={() => setEditRole(r)}
-                  >
-                    <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
-                      {r}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-            <TextInput
-              style={styles.sheetInput}
-              value={editRole}
-              onChangeText={setEditRole}
-              placeholder="Atau ketik posisi sendiri..."
-              placeholderTextColor={THEME.colors.textMuted}
-            />
-
-            {editSport === 'mlbb' && (
-              <>
-                <Text style={styles.sheetLabel}>NICKNAME IN-GAME (OPSIONAL)</Text>
-                <TextInput
-                  style={styles.sheetInput}
-                  value={editIgn}
-                  onChangeText={setEditIgn}
-                  placeholder="Contoh: Voskav#1234"
-                  placeholderTextColor={THEME.colors.textMuted}
-                />
-              </>
-            )}
-
-            <TouchableOpacity
-              style={[styles.sheetSaveBtn, (isSavingActivity || isDeletingActivity) && { opacity: 0.6 }]}
-              activeOpacity={0.85}
-              disabled={isSavingActivity || isDeletingActivity}
-              onPress={handleSaveActivity}
+        <KeyboardAvoidingView
+          style={[
+            styles.sheetBackdrop,
+            activityAndroidLift > 0 && { paddingBottom: activityAndroidLift }
+          ]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          onLayout={onActivityModalLayout}
+        >
+          <Pressable style={styles.sheetBackdropInner} onPress={() => setIsActivitySheetOpen(false)}>
+            <Pressable
+              style={[
+                styles.sheetContainer,
+                { paddingBottom: isActivityKeyboardVisible ? 12 : Math.max(insets.bottom + 12, 20) }
+              ]}
+              onPress={(e) => e.stopPropagation()}
             >
-              {isSavingActivity ? (
-                <ActivityIndicator color={THEME.colors.textOnPrimary} />
-              ) : (
-                <Text style={styles.sheetSaveBtnText}>Simpan Profil Cabor</Text>
-              )}
-            </TouchableOpacity>
+              <View style={styles.sheetHandle} />
+              <View style={styles.sheetHeader}>
+                <Text style={styles.sheetTitle}>Atur Cabor &amp; Role</Text>
+                <TouchableOpacity
+                  style={styles.sheetCloseBtn}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setIsActivitySheetOpen(false);
+                  }}
+                >
+                  <CloseIcon color={THEME.colors.text} size={15} />
+                </TouchableOpacity>
+              </View>
 
-            {isEditingSavedSport && (
-              <TouchableOpacity
-                style={[styles.sheetDeleteBtn, (isSavingActivity || isDeletingActivity) && { opacity: 0.6 }]}
-                activeOpacity={0.85}
-                disabled={isSavingActivity || isDeletingActivity}
-                onPress={handleDeleteActivity}
+              <ScrollView
+                ref={activityScrollRef}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                showsVerticalScrollIndicator={false}
               >
-                {isDeletingActivity ? (
-                  <ActivityIndicator color={THEME.colors.danger} />
-                ) : (
-                  <Text style={styles.sheetDeleteBtnText}>Hapus {editSport.toUpperCase()}</Text>
+                <Text style={styles.sheetLabel}>CABANG OLAHRAGA</Text>
+                <View style={styles.sheetPillRow}>
+                  {SPORT_OPTIONS.map((sp) => {
+                    const active = editSport === sp;
+                    return (
+                      <TouchableOpacity
+                        key={sp}
+                        style={[styles.sheetChip, active && styles.sheetChipActive]}
+                        onPress={() => {
+                          setEditSport(sp);
+                          setEditRole(ROLE_PRESETS[sp][0]);
+                        }}
+                      >
+                        <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
+                          {sp.toUpperCase()}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.sheetLabel}>LEVEL MAIN</Text>
+                <View style={styles.sheetPillRow}>
+                  {LEVEL_OPTIONS.map((lvl) => {
+                    const active = editLevel === lvl;
+                    return (
+                      <TouchableOpacity
+                        key={lvl}
+                        style={[styles.sheetChip, active && styles.sheetChipActive]}
+                        onPress={() => setEditLevel(lvl)}
+                      >
+                        <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
+                          {lvl}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.sheetLabel}>POSISI / ROLE FAVORIT</Text>
+                <View style={styles.sheetPillWrap}>
+                  {ROLE_PRESETS[editSport].map((r) => {
+                    const active = editRole === r;
+                    return (
+                      <TouchableOpacity
+                        key={r}
+                        style={[styles.sheetChipSmall, active && styles.sheetChipActive]}
+                        onPress={() => setEditRole(r)}
+                      >
+                        <Text style={[styles.sheetChipText, active && styles.sheetChipTextActive]}>
+                          {r}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <View onLayout={(e) => registerActivityFieldY('role', e.nativeEvent.layout.y)}>
+                  <TextInput
+                    style={styles.sheetInput}
+                    value={editRole}
+                    onChangeText={setEditRole}
+                    placeholder="Atau ketik posisi sendiri..."
+                    placeholderTextColor={THEME.colors.textMuted}
+                    returnKeyType="done"
+                    onFocus={() => handleActivityFieldFocus('role')}
+                    onBlur={() => handleActivityFieldBlur('role')}
+                    onSubmitEditing={Keyboard.dismiss}
+                  />
+                </View>
+
+                {editSport === 'mlbb' && (
+                  <View onLayout={(e) => registerActivityFieldY('ign', e.nativeEvent.layout.y)}>
+                    <Text style={styles.sheetLabel}>NICKNAME IN-GAME (OPSIONAL)</Text>
+                    <TextInput
+                      style={styles.sheetInput}
+                      value={editIgn}
+                      onChangeText={setEditIgn}
+                      placeholder="Contoh: Voskav#1234"
+                      placeholderTextColor={THEME.colors.textMuted}
+                      returnKeyType="done"
+                      onFocus={() => handleActivityFieldFocus('ign')}
+                      onBlur={() => handleActivityFieldBlur('ign')}
+                      onSubmitEditing={Keyboard.dismiss}
+                    />
+                  </View>
                 )}
-              </TouchableOpacity>
-            )}
+
+                <TouchableOpacity
+                  style={[styles.sheetSaveBtn, (isSavingActivity || isDeletingActivity) && { opacity: 0.6 }]}
+                  activeOpacity={0.85}
+                  disabled={isSavingActivity || isDeletingActivity}
+                  onPress={handleSaveActivity}
+                >
+                  {isSavingActivity ? (
+                    <ActivityIndicator color={THEME.colors.textOnPrimary} />
+                  ) : (
+                    <Text style={styles.sheetSaveBtnText}>Simpan Profil Cabor</Text>
+                  )}
+                </TouchableOpacity>
+
+                {isEditingSavedSport && (
+                  <TouchableOpacity
+                    style={[styles.sheetDeleteBtn, (isSavingActivity || isDeletingActivity) && { opacity: 0.6 }]}
+                    activeOpacity={0.85}
+                    disabled={isSavingActivity || isDeletingActivity}
+                    onPress={handleDeleteActivity}
+                  >
+                    {isDeletingActivity ? (
+                      <ActivityIndicator color={THEME.colors.danger} />
+                    ) : (
+                      <Text style={styles.sheetDeleteBtnText}>Hapus {editSport.toUpperCase()}</Text>
+                    )}
+                  </TouchableOpacity>
+                )}
+              </ScrollView>
+            </Pressable>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Bottom Sheet: Pilih Sumber Foto Profil */}
@@ -1688,6 +1736,10 @@ const styles = StyleSheet.create({
   sheetBackdrop: {
     flex: 1,
     backgroundColor: THEME.colors.overlay,
+    justifyContent: 'flex-end'
+  },
+  sheetBackdropInner: {
+    flex: 1,
     justifyContent: 'flex-end'
   },
   sheetContainer: {
