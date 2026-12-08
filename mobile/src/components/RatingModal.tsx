@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../theme';
 import CustomButton from './CustomButton';
+import { SkeletonBox, SkeletonCircle, SkeletonGroup } from './Skeleton';
 import { useFocusedFieldAutoScroll, useKeyboardLift } from '../hooks/useKeyboardLift';
 import type {
   ApiReviewTarget,
@@ -215,10 +216,31 @@ export default function RatingModal({
 
           <View style={styles.body}>
           {loading ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>Memuat peserta…</Text>
-              <Text style={styles.emptyBody}>Sedang menyiapkan daftar peserta sesi ini.</Text>
-            </View>
+            <SkeletonGroup label="Memuat daftar peserta..." style={[styles.list, styles.listContent]}>
+              {[0, 1].map((idx) => (
+                <View key={idx} style={styles.playerCard}>
+                  <View style={styles.playerHeader}>
+                    <SkeletonCircle size={36} tone="subtle" />
+                    <View style={styles.playerIdentity}>
+                      <SkeletonBox width="62%" height={15} tone="subtle" />
+                      <SkeletonBox width={78} height={11} tone="subtle" style={{ marginTop: 4 }} />
+                    </View>
+                    <SkeletonBox width={46} height={22} borderRadius={7} tone="subtle" />
+                  </View>
+                  <SkeletonBox width={68} height={10} tone="subtle" style={{ marginTop: 3 }} />
+                  <View style={styles.chipRow}>
+                    <SkeletonBox width="31%" height={42} borderRadius={10} tone="subtle" />
+                    <SkeletonBox width="31%" height={42} borderRadius={10} tone="subtle" />
+                    <SkeletonBox width="31%" height={42} borderRadius={10} tone="subtle" />
+                  </View>
+                  <SkeletonBox width={94} height={10} tone="subtle" style={{ marginTop: 3 }} />
+                  <View style={styles.chipRow}>
+                    <SkeletonBox width="48%" height={42} borderRadius={10} tone="subtle" />
+                    <SkeletonBox width="48%" height={42} borderRadius={10} tone="subtle" />
+                  </View>
+                </View>
+              ))}
+            </SkeletonGroup>
           ) : targets.length === 0 ? (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>Belum ada yang bisa dinilai</Text>

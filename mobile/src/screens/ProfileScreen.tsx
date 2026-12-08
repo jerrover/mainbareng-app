@@ -30,6 +30,7 @@ import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import MainBarengLogo from '../components/MainBarengLogo';
 import SettingsSheet from '../components/SettingsSheet';
 import RadarChart from '../components/RadarChart';
+import { SkeletonBox, SkeletonCircle, SkeletonGroup } from '../components/Skeleton';
 import { api, ApiAnonymousReview, ApiCreditTransaction, ApiOvrProfile } from '../services/api';
 import { AvatarPickSource, pickAndUploadAvatar, removeAvatar } from '../services/avatarUpload';
 import { useFocusedFieldAutoScroll, useKeyboardLift } from '../hooks/useKeyboardLift';
@@ -578,105 +579,137 @@ export default function ProfileScreen({ navigation }: Props) {
             <Circle cx="100" cy="100" r="32" stroke="rgba(255,255,255,0.06)" strokeWidth="1.2" />
           </Svg>
 
-          <View style={styles.heroTop}>
-            <View style={styles.heroIdentity}>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => setIsAvatarSheetOpen(true)}
-                disabled={isUploadingAvatar}
-                style={styles.avatarButton}
-                accessibilityRole="button"
-                accessibilityLabel="Ubah foto profil"
-              >
-                <View style={styles.avatarRing}>
-                  {profileData?.avatarUrl && !avatarImageFailed ? (
-                    <Image
-                      source={{ uri: profileData.avatarUrl }}
-                      style={styles.avatarImage}
-                      onError={() => setAvatarImageFailed(true)}
-                    />
-                  ) : (
-                    <Text style={styles.avatarText}>{getInitials(name)}</Text>
-                  )}
-                  {isUploadingAvatar && (
-                    <View style={styles.avatarLoadingOverlay}>
-                      <ActivityIndicator size="small" color={THEME.colors.primary} />
-                    </View>
-                  )}
+          {loading && !profileData ? (
+            <SkeletonGroup label="Memuat profil pemain...">
+              <View style={styles.heroTop}>
+                <View style={styles.heroIdentity}>
+                  <SkeletonCircle size={52} tone="subtle" />
+                  <View style={styles.heroNameBlock}>
+                    <SkeletonBox width="68%" height={18} tone="subtle" />
+                    <SkeletonBox width={96} height={12} tone="subtle" style={{ marginTop: 6 }} />
+                  </View>
                 </View>
-                <View style={styles.avatarCameraBadge}>
-                  <Svg width={10} height={10} viewBox="0 0 24 24" fill="none">
-                    <Path
-                      d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
-                      stroke={THEME.colors.primary}
-                      strokeWidth={2.2}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <Circle
-                      cx={12}
-                      cy={13}
-                      r={4}
-                      stroke={THEME.colors.primary}
-                      strokeWidth={2.2}
-                    />
-                  </Svg>
-                </View>
-              </TouchableOpacity>
-              <View style={styles.heroNameBlock}>
-                <Text style={styles.heroName} numberOfLines={1}>
-                  {name}
-                </Text>
-                <View style={styles.inlineStatus}>
-                  <CheckIcon color={THEME.colors.textSecondary} size={12} />
-                  <Text style={styles.inlineStatusText}>
-                    {ovrProfile?.is_calibrated ? 'Pemain Aktif' : 'Main 3x lagi'}
-                  </Text>
+                <View style={styles.ovrUnboxed}>
+                  <SkeletonBox width={44} height={28} tone="subtle" />
+                  <SkeletonBox width={68} height={10} tone="subtle" style={{ marginTop: 4 }} />
                 </View>
               </View>
-            </View>
 
-            <TouchableOpacity
-              activeOpacity={0.75}
-              style={styles.ovrUnboxed}
-              onPress={() =>
-                showAlert(
-                  `Status OVR: ${ovrProfile?.ovr ?? 75} (${ovrProfile?.grade ?? 'B'})`,
-                  `Overall Rating dihitung dari 5 aspek: Teamwork, Fair Play, Reliability, Experience, dan Skill Fit.${
-                    ovrProfile?.is_calibrated
-                      ? ' Profil kamu sudah terkalibrasi penuh.'
-                      : ' Main 3x lagi agar profil terkalibrasi penuh.'
-                  }`,
-                  'info'
-                )
-              }
-            >
-              <Text style={styles.ovrNumSculptural}>{ovrProfile?.ovr ?? 75}</Text>
-              <Text style={styles.ovrSubLabel}>OVR · TIER {ovrProfile?.grade ?? 'B'}</Text>
-            </TouchableOpacity>
-          </View>
+              <View style={styles.heroStatsStrip}>
+                {[0, 1, 2, 3].map((idx) => (
+                  <React.Fragment key={idx}>
+                    {idx > 0 && <View style={styles.stripDivider} />}
+                    <View style={[styles.stripItem, { alignItems: 'center', gap: 5 }]}>
+                      <SkeletonBox width={30} height={16} tone="subtle" />
+                      <SkeletonBox width={34} height={10} tone="subtle" />
+                    </View>
+                  </React.Fragment>
+                ))}
+              </View>
+            </SkeletonGroup>
+          ) : (
+            <>
+              <View style={styles.heroTop}>
+                <View style={styles.heroIdentity}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => setIsAvatarSheetOpen(true)}
+                    disabled={isUploadingAvatar}
+                    style={styles.avatarButton}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ubah foto profil"
+                  >
+                    <View style={styles.avatarRing}>
+                      {profileData?.avatarUrl && !avatarImageFailed ? (
+                        <Image
+                          source={{ uri: profileData.avatarUrl }}
+                          style={styles.avatarImage}
+                          onError={() => setAvatarImageFailed(true)}
+                        />
+                      ) : (
+                        <Text style={styles.avatarText}>{getInitials(name)}</Text>
+                      )}
+                      {isUploadingAvatar && (
+                        <View style={styles.avatarLoadingOverlay}>
+                          <ActivityIndicator size="small" color={THEME.colors.primary} />
+                        </View>
+                      )}
+                    </View>
+                    <View style={styles.avatarCameraBadge}>
+                      <Svg width={10} height={10} viewBox="0 0 24 24" fill="none">
+                        <Path
+                          d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"
+                          stroke={THEME.colors.primary}
+                          strokeWidth={2.2}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <Circle
+                          cx={12}
+                          cy={13}
+                          r={4}
+                          stroke={THEME.colors.primary}
+                          strokeWidth={2.2}
+                        />
+                      </Svg>
+                    </View>
+                  </TouchableOpacity>
+                  <View style={styles.heroNameBlock}>
+                    <Text style={styles.heroName} numberOfLines={1}>
+                      {name}
+                    </Text>
+                    <View style={styles.inlineStatus}>
+                      <CheckIcon color={THEME.colors.textSecondary} size={12} />
+                      <Text style={styles.inlineStatusText}>
+                        {ovrProfile?.is_calibrated ? 'Pemain Aktif' : 'Main 3x lagi'}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
 
-          <View style={styles.heroStatsStrip}>
-            <View style={styles.stripItem}>
-              <Text style={styles.stripVal}>{totalSessions}</Text>
-              <Text style={styles.stripLbl}>Main</Text>
-            </View>
-            <View style={styles.stripDivider} />
-            <View style={styles.stripItem}>
-              <Text style={styles.stripVal}>{showUpRate}</Text>
-              <Text style={styles.stripLbl}>Hadir</Text>
-            </View>
-            <View style={styles.stripDivider} />
-            <View style={styles.stripItem}>
-              <Text style={[styles.stripVal, { color: THEME.colors.primary }]}>{creditScore}</Text>
-              <Text style={styles.stripLbl}>Skor</Text>
-            </View>
-            <View style={styles.stripDivider} />
-            <View style={styles.stripItem}>
-              <Text style={styles.stripVal}>{totalSessions * 2}</Text>
-              <Text style={styles.stripLbl}>Jam</Text>
-            </View>
-          </View>
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  style={styles.ovrUnboxed}
+                  onPress={() =>
+                    showAlert(
+                      `Status OVR: ${ovrProfile?.ovr ?? 75} (${ovrProfile?.grade ?? 'B'})`,
+                      `Overall Rating dihitung dari 5 aspek: Teamwork, Fair Play, Reliability, Experience, dan Skill Fit.${
+                        ovrProfile?.is_calibrated
+                          ? ' Profil kamu sudah terkalibrasi penuh.'
+                          : ' Main 3x lagi agar profil terkalibrasi penuh.'
+                      }`,
+                      'info'
+                    )
+                  }
+                >
+                  <Text style={styles.ovrNumSculptural}>{ovrProfile?.ovr ?? 75}</Text>
+                  <Text style={styles.ovrSubLabel}>OVR · TIER {ovrProfile?.grade ?? 'B'}</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.heroStatsStrip}>
+                <View style={styles.stripItem}>
+                  <Text style={styles.stripVal}>{totalSessions}</Text>
+                  <Text style={styles.stripLbl}>Main</Text>
+                </View>
+                <View style={styles.stripDivider} />
+                <View style={styles.stripItem}>
+                  <Text style={styles.stripVal}>{showUpRate}</Text>
+                  <Text style={styles.stripLbl}>Hadir</Text>
+                </View>
+                <View style={styles.stripDivider} />
+                <View style={styles.stripItem}>
+                  <Text style={[styles.stripVal, { color: THEME.colors.primary }]}>{creditScore}</Text>
+                  <Text style={styles.stripLbl}>Skor</Text>
+                </View>
+                <View style={styles.stripDivider} />
+                <View style={styles.stripItem}>
+                  <Text style={styles.stripVal}>{totalSessions * 2}</Text>
+                  <Text style={styles.stripLbl}>Jam</Text>
+                </View>
+              </View>
+            </>
+          )}
         </View>
 
         {/* Section: Statistik Main */}
@@ -698,8 +731,17 @@ export default function ProfileScreen({ navigation }: Props) {
                 )
               }
             />
+          ) : loading ? (
+            <SkeletonGroup label="Memuat statistik radar..." style={styles.radarSkeletonWrap}>
+              <SkeletonCircle size={Math.min(radarWidth * 0.62, 168)} />
+              <View style={styles.radarSkeletonLabels}>
+                {[0, 1, 2, 3, 4].map((idx) => (
+                  <SkeletonBox key={idx} width={44} height={11} />
+                ))}
+              </View>
+            </SkeletonGroup>
           ) : (
-            <ActivityIndicator color={THEME.colors.primary} style={{ marginVertical: 32 }} />
+            <Text style={styles.emptyRadarText}>Statistik radar belum tersedia.</Text>
           )}
         </View>
 
@@ -755,8 +797,21 @@ export default function ProfileScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
 
-        {loading ? (
-          <ActivityIndicator color={THEME.colors.primary} style={{ marginVertical: 16 }} />
+        {loading && activities.length === 0 ? (
+          <SkeletonGroup label="Memuat cabang olahraga..." style={styles.skillStack}>
+            {[0, 1].map((idx) => (
+              <View key={idx} style={styles.skillRowCard}>
+                <View style={styles.skillInfo}>
+                  <SkeletonBox width="58%" height={15} />
+                  <SkeletonBox width="42%" height={11} style={{ marginTop: 4 }} />
+                </View>
+                <View style={styles.skillRatingCol}>
+                  <SkeletonBox width={36} height={20} />
+                  <SkeletonBox width={28} height={9} style={{ marginTop: 3 }} />
+                </View>
+              </View>
+            ))}
+          </SkeletonGroup>
         ) : activities.length === 0 ? (
           <View style={styles.emptySkillCard}>
             <Text style={styles.emptySkillTitle}>Belum ada cabor terdaftar</Text>
@@ -875,7 +930,17 @@ export default function ProfileScreen({ navigation }: Props) {
             </View>
 
             {isLoadingHistory ? (
-              <ActivityIndicator color={THEME.colors.primary} style={{ marginVertical: 28 }} />
+              <SkeletonGroup label="Memuat riwayat dan ulasan..." style={styles.sheetList}>
+                {[0, 1, 2, 3].map((idx) => (
+                  <View key={idx} style={styles.txRow}>
+                    <View style={styles.txLeft}>
+                      <SkeletonBox width="72%" height={14} />
+                      <SkeletonBox width="46%" height={11} style={{ marginTop: 4 }} />
+                    </View>
+                    <SkeletonBox width={54} height={26} borderRadius={THEME.radius.sm} />
+                  </View>
+                ))}
+              </SkeletonGroup>
             ) : historyTab === 'credit' ? (
               creditHistory.length === 0 ? (
                 <View style={styles.sheetEmpty}>
@@ -1498,6 +1563,25 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 10,
     alignItems: 'center'
+  },
+  radarSkeletonWrap: {
+    paddingVertical: 20,
+    alignItems: 'center',
+    gap: 16,
+    width: '100%'
+  },
+  radarSkeletonLabels: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+    gap: 10
+  },
+  emptyRadarText: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+    marginVertical: 24,
+    includeFontPadding: false
   },
 
   // Skor Kehadiran
