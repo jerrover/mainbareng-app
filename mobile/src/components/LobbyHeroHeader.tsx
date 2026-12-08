@@ -52,6 +52,19 @@ function SportWatermark({ activityType = '' }: { activityType?: string }) {
     );
   }
 
+  if (act.includes('mlbb') || act.includes('valorant')) {
+    return (
+      <Svg width={190} height={190} viewBox="0 0 200 200" fill="none" style={styles.watermarkSvg}>
+        <Circle cx="100" cy="100" r="68" stroke={stroke} strokeWidth="1.2" />
+        <Circle cx="100" cy="100" r="36" stroke={stroke} strokeWidth="1.2" strokeDasharray="4 4" />
+        <Line x1="100" y1="16" x2="100" y2="64" stroke={stroke} strokeWidth="1.2" />
+        <Line x1="100" y1="136" x2="100" y2="184" stroke={stroke} strokeWidth="1.2" />
+        <Line x1="16" y1="100" x2="64" y2="100" stroke={stroke} strokeWidth="1.2" />
+        <Line x1="136" y1="100" x2="184" y2="100" stroke={stroke} strokeWidth="1.2" />
+      </Svg>
+    );
+  }
+
   // Default: Futsal / Mini Soccer pitch blueprint
   return (
     <Svg width={190} height={190} viewBox="0 0 200 200" fill="none" style={styles.watermarkSvg}>
@@ -75,6 +88,7 @@ function getActivityShortLabel(activityType: string = ''): string {
   if (act.includes('badminton')) return 'BADMINTON';
   if (act.includes('basket')) return 'BASKET';
   if (act.includes('mlbb')) return 'MLBB';
+  if (act.includes('valorant')) return 'VALORANT';
   return activityType ? activityType.toUpperCase() : 'MABAR';
 }
 

@@ -39,6 +39,7 @@ export interface PlayerProfileSheetProps {
 function formatActivityName(raw: string): string {
   const key = (raw || '').trim().toLowerCase();
   if (key === 'mlbb') return 'MLBB';
+  if (key === 'valorant') return 'Valorant';
   if (key === 'mini_soccer') return 'Mini Soccer';
   if (!key) return 'Olahraga';
   return key
