@@ -22,6 +22,7 @@ import { THEME } from '../theme';
 import { MainTabParamList } from '../navigation/types';
 import BentoCard from '../components/BentoCard';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
+import { SkeletonBox, SkeletonGroup } from '../components/Skeleton';
 import { api, ApiVenue } from '../services/api';
 import { supabase } from '../services/supabase';
 import {
@@ -585,10 +586,43 @@ export default function VenuesScreen({ navigation }: Props) {
         ItemSeparatorComponent={() => <View style={styles.venueSeparator} />}
         ListEmptyComponent={
           isLoading ? (
-            <View style={styles.catalogState} accessibilityLiveRegion="polite">
-              <ActivityIndicator color={THEME.colors.primary} />
-              <Text style={styles.stateDescription}>Memuat katalog venue...</Text>
-            </View>
+            <SkeletonGroup label="Memuat katalog venue..." style={styles.skeletonList}>
+              <View style={styles.resultCount}>
+                <SkeletonBox width={110} height={12} />
+                <View style={styles.resultRule} />
+              </View>
+              {[0, 1, 2].map((idx) => (
+                <BentoCard
+                  key={idx}
+                  accentColor={null}
+                  padded={false}
+                  style={[styles.venueCard, compact && styles.venueCardCompact]}
+                >
+                  <View style={styles.venueMeta}>
+                    <SkeletonBox width={38} height={38} borderRadius={THEME.radius.sm} />
+                    <View style={styles.sportInfo}>
+                      <SkeletonBox width={116} height={12} />
+                      <SkeletonBox width={84} height={11} style={{ marginTop: 4 }} />
+                    </View>
+                    <SkeletonBox width={40} height={14} />
+                  </View>
+                  <SkeletonBox width="68%" height={18} />
+                  <SkeletonBox width="88%" height={12} style={{ marginTop: 10 }} />
+                  <SkeletonBox width="45%" height={11} style={{ marginTop: 6 }} />
+                  <SkeletonBox width="62%" height={12} style={{ marginTop: 12 }} />
+                  <View style={[styles.venueFooter, { marginTop: 14 }]}>
+                    <View style={styles.price}>
+                      <SkeletonBox width={88} height={18} />
+                      <SkeletonBox width={48} height={11} style={{ marginTop: 4 }} />
+                    </View>
+                    <View style={styles.actions}>
+                      <SkeletonBox width={40} height={40} borderRadius={THEME.radius.md} />
+                      <SkeletonBox width={104} height={40} borderRadius={THEME.radius.full} />
+                    </View>
+                  </View>
+                </BentoCard>
+              ))}
+            </SkeletonGroup>
           ) : errorMessage ? (
             <View style={styles.catalogState}>
               <Text style={styles.emptyTitle} accessibilityRole="header">Gagal memuat venue</Text>
@@ -1063,6 +1097,10 @@ const styles = StyleSheet.create({
     gap: GRID / 2,
     paddingHorizontal: GRID,
     paddingVertical: GRID * 3
+  },
+  skeletonList: {
+    gap: GRID * 1.5,
+    paddingTop: GRID / 2
   },
   emptyTitle: {
     ...THEME.typography.cardTitle,
