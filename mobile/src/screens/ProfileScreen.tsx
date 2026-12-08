@@ -473,7 +473,12 @@ export default function ProfileScreen({ navigation }: Props) {
       async () => {
         await signOut();
         const root = navigation.getParent<any>();
-        if (root) root.navigate('Auth');
+        if (root) {
+          root.reset({
+            index: 1,
+            routes: [{ name: 'Welcome' }, { name: 'Auth', params: { initialMode: 'signin' } }]
+          });
+        }
       },
       'Keluar Akun',
       'Batal'
