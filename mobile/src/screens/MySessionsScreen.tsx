@@ -21,6 +21,7 @@ import { useChatUnreadStore } from '../store/chatUnreadStore';
 import { api, ApiSession } from '../services/api';
 import { syncSessionReminders } from '../services/notifications';
 import { formatSessionPrice } from '../utils/sessionPricing';
+import { SkeletonBox, SkeletonGroup } from '../components/Skeleton';
 
 type Props = MainTabScreenProps<'MySessions'>;
 type TabSegment = 'active' | 'history';
@@ -289,16 +290,16 @@ function CalendarIcon({ color, size = 24 }: { color: string; size?: number }) {
 
 function SkeletonLoader() {
   return (
-    <View style={styles.skeletonWrap}>
+    <SkeletonGroup label="Memuat jadwal sesi..." style={styles.skeletonWrap}>
       <View style={styles.skeletonHero}>
         <View style={styles.skeletonRowBetween}>
-          <View style={[styles.skeletonLine, { width: 96, height: 12 }]} />
-          <View style={[styles.skeletonLine, { width: 76, height: 12 }]} />
+          <SkeletonBox width={96} height={12} />
+          <SkeletonBox width={76} height={12} />
         </View>
-        <View style={[styles.skeletonLine, { width: 120, height: 34, marginTop: 14 }]} />
-        <View style={[styles.skeletonLine, { width: '75%', height: 18, marginTop: 8 }]} />
-        <View style={[styles.skeletonLine, { width: '50%', height: 13, marginTop: 6 }]} />
-        <View style={[styles.skeletonLine, { width: '100%', height: 40, marginTop: 16, borderRadius: 12 }]} />
+        <SkeletonBox width={120} height={34} style={{ marginTop: 14 }} />
+        <SkeletonBox width="75%" height={18} style={{ marginTop: 8 }} />
+        <SkeletonBox width="50%" height={13} style={{ marginTop: 6 }} />
+        <SkeletonBox width="100%" height={40} borderRadius={12} style={{ marginTop: 16 }} />
       </View>
 
       <View style={styles.skeletonAgenda}>
@@ -307,16 +308,16 @@ function SkeletonLoader() {
             key={idx}
             style={[styles.skeletonAgendaRow, idx > 0 && styles.agendaRowDivider]}
           >
-            <View style={[styles.skeletonLine, { width: 48, height: 32 }]} />
+            <SkeletonBox width={48} height={32} />
             <View style={{ flex: 1, gap: 6 }}>
-              <View style={[styles.skeletonLine, { width: '40%', height: 11 }]} />
-              <View style={[styles.skeletonLine, { width: '80%', height: 15 }]} />
-              <View style={[styles.skeletonLine, { width: '55%', height: 12 }]} />
+              <SkeletonBox width="40%" height={11} />
+              <SkeletonBox width="80%" height={15} />
+              <SkeletonBox width="55%" height={12} />
             </View>
           </View>
         ))}
       </View>
-    </View>
+    </SkeletonGroup>
   );
 }
 
@@ -1679,9 +1680,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between'
-  },
-  skeletonLine: {
-    borderRadius: 6,
-    backgroundColor: THEME.colors.cardElevated
   }
 });

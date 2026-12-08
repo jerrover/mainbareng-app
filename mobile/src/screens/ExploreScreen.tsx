@@ -7,7 +7,6 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  ActivityIndicator,
   RefreshControl,
   Platform,
   Linking,
@@ -19,6 +18,7 @@ import Svg, { Path, Circle, Line, Polyline, Rect } from 'react-native-svg';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import MainBarengLogo from '../components/MainBarengLogo';
+import { SkeletonBox, SkeletonCircle, SkeletonGroup } from '../components/Skeleton';
 import { THEME } from '../theme';
 import { MainTabScreenProps } from '../navigation/types';
 import { api, ApiSession } from '../services/api';
@@ -1041,10 +1041,80 @@ export default function ExploreScreen({ navigation }: Props) {
         }
         ListEmptyComponent={
           isLoading && !isRefreshing ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={THEME.colors.primary} />
-              <Text style={styles.loadingText}>Memuat sesi mabar...</Text>
-            </View>
+            <SkeletonGroup label="Memuat sesi mabar...">
+              <View style={styles.sectionBlock}>
+                <View style={styles.sectionHeaderRow}>
+                  <SkeletonBox width={128} height={18} />
+                </View>
+                <View style={styles.heroCarouselContent}>
+                  <View style={[styles.heroCard, styles.heroCardDark]}>
+                    <View style={styles.heroTopRail}>
+                      <SkeletonBox width={110} height={11} />
+                      <SkeletonBox width={64} height={12} />
+                    </View>
+                    <View style={styles.heroMiddle}>
+                      <SkeletonBox width={96} height={34} />
+                      <SkeletonBox width="82%" height={18} style={{ marginTop: 8 }} />
+                      <SkeletonBox width="56%" height={12} style={{ marginTop: 6 }} />
+                    </View>
+                    <View
+                      style={[
+                        styles.heroGrid,
+                        { borderTopColor: 'rgba(255,255,255,0.08)' }
+                      ]}
+                    >
+                      {[0, 1, 2].map((col) => (
+                        <View key={col} style={styles.heroGridCol}>
+                          <SkeletonBox width={54} height={10} />
+                          <SkeletonBox width={42} height={14} style={{ marginTop: 5 }} />
+                        </View>
+                      ))}
+                    </View>
+                    <View
+                      style={[
+                        styles.heroBottomRow,
+                        { borderTopColor: 'rgba(255,255,255,0.08)' }
+                      ]}
+                    >
+                      <View style={styles.facepileRow}>
+                        <SkeletonCircle size={28} />
+                        <SkeletonCircle size={28} style={{ marginLeft: -6 }} />
+                        <SkeletonCircle size={28} style={{ marginLeft: -6 }} />
+                      </View>
+                      <SkeletonCircle size={40} />
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.paddedSectionHeader}>
+                <View style={styles.sectionHeaderNoPad}>
+                  <SkeletonBox width={92} height={18} />
+                  <SkeletonBox width={116} height={26} borderRadius={8} />
+                </View>
+              </View>
+
+              {[0, 1, 2].map((idx) => (
+                <View key={idx} style={styles.todayItemWrapper}>
+                  <View style={styles.todayCard}>
+                    <View style={styles.todayTopRow}>
+                      <SkeletonBox width={86} height={26} />
+                      <SkeletonBox width={94} height={11} />
+                    </View>
+                    <SkeletonBox width="78%" height={16} style={{ marginTop: 10 }} />
+                    <SkeletonBox width="52%" height={12} style={{ marginTop: 6 }} />
+                    <SkeletonBox width="100%" height={4} borderRadius={999} style={{ marginTop: 14 }} />
+                    <View style={styles.todayBottomRow}>
+                      <View style={styles.todayBottomLeft}>
+                        <SkeletonCircle size={24} />
+                        <SkeletonBox width={82} height={12} />
+                      </View>
+                      <SkeletonBox width={56} height={15} />
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </SkeletonGroup>
           ) : errorMessage ? (
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyTitle}>Gagal Memuat Sesi</Text>
@@ -1412,18 +1482,7 @@ const styles = StyleSheet.create({
     color: THEME.colors.textOnPrimary
   },
 
-  // Loading & Empty
-  loadingContainer: {
-    paddingVertical: 56,
-    alignItems: 'center',
-    gap: 12
-  },
-  loadingText: {
-    fontFamily: THEME.typography.fonts.regular,
-    fontSize: 13,
-    color: THEME.colors.textMuted,
-    includeFontPadding: false
-  },
+  // Empty State
   emptyContainer: {
     marginHorizontal: 20,
     marginTop: 20,

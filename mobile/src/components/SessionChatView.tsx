@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path, Polyline } from 'react-native-svg';
 import { THEME } from '../theme';
 import { ApiSessionMessage } from '../services/api';
+import { SkeletonBox, SkeletonCircle, SkeletonGroup } from './Skeleton';
 
 export interface SessionChatViewProps {
   messages: ApiSessionMessage[];
@@ -312,10 +313,41 @@ export default function SessionChatView({
       ) : null}
 
       {isLoading ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="small" color={THEME.colors.primary} />
-          <Text style={styles.emptySubtext}>Memuat obrolan sesi...</Text>
-        </View>
+        <SkeletonGroup label="Memuat obrolan sesi..." style={styles.skeletonList}>
+          <View style={styles.otherRowWrap}>
+            <SkeletonCircle size={30} />
+            <View style={styles.otherContentCol}>
+              <SkeletonBox width={88} height={10} />
+              <View style={[styles.bubble, styles.bubbleOther, styles.skeletonBubble]}>
+                <SkeletonBox width={186} height={12} />
+                <SkeletonBox width={122} height={12} style={{ marginTop: 4 }} />
+              </View>
+            </View>
+          </View>
+
+          <View style={[styles.msgRow, styles.msgRowMine]}>
+            <View style={[styles.bubble, styles.bubbleOther, styles.skeletonBubbleMine]}>
+              <SkeletonBox width={156} height={12} />
+            </View>
+          </View>
+
+          <View style={styles.otherRowWrap}>
+            <SkeletonCircle size={30} />
+            <View style={styles.otherContentCol}>
+              <SkeletonBox width={72} height={10} />
+              <View style={[styles.bubble, styles.bubbleOther, styles.skeletonBubble]}>
+                <SkeletonBox width={210} height={12} />
+              </View>
+            </View>
+          </View>
+
+          <View style={[styles.msgRow, styles.msgRowMine]}>
+            <View style={[styles.bubble, styles.bubbleOther, styles.skeletonBubbleMine]}>
+              <SkeletonBox width={132} height={12} />
+              <SkeletonBox width={92} height={12} style={{ marginTop: 4 }} />
+            </View>
+          </View>
+        </SkeletonGroup>
       ) : (
         <FlatList
           ref={listRef}
@@ -439,11 +471,21 @@ const styles = StyleSheet.create({
   flexContainer: {
     flex: 1
   },
-  centerBox: {
+  skeletonList: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10
+    paddingHorizontal: THEME.spatial.screenPaddingHorizontal,
+    paddingTop: 14,
+    gap: 14
+  },
+  skeletonBubble: {
+    paddingVertical: 11,
+    paddingHorizontal: 13
+  },
+  skeletonBubbleMine: {
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+    borderBottomRightRadius: THEME.radius.xs,
+    borderTopLeftRadius: THEME.radius.lg
   },
   graceNoticeBanner: {
     marginHorizontal: THEME.spatial.screenPaddingHorizontal,

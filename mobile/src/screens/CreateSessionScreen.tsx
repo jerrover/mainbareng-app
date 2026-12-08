@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   Modal,
   TextInput,
   Pressable,
@@ -21,7 +20,7 @@ import { THEME } from '../theme';
 import { getCostPerPlayer } from '../utils/sessionPricing';
 import { MainTabScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
-import { BentoCard, CustomButton, InputForm, QuotaPips } from '../components';
+import { BentoCard, CustomButton, InputForm, QuotaPips, SkeletonBox, SkeletonGroup } from '../components';
 import { api, ApiVenue } from '../services/api';
 import { useAuthStore } from '../store/authStore';
 import { useKeyboardLift } from '../hooks/useKeyboardLift';
@@ -1285,10 +1284,19 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                   ) : null}
                 </View>
               ) : isLoadingVenues ? (
-                <View style={styles.venueLoadingCard}>
-                  <ActivityIndicator size="small" color={THEME.colors.primary} />
-                  <Text style={styles.venueLoadingText}>Memuat daftar venue rekanan...</Text>
-                </View>
+                <SkeletonGroup label="Memuat daftar venue rekanan..." style={styles.venueSkeletonCard}>
+                  <View style={styles.selectedVenueTop}>
+                    <SkeletonBox width={36} height={36} borderRadius={THEME.radius.md} />
+                    <View style={styles.selectedVenueInfo}>
+                      <SkeletonBox width="68%" height={15} />
+                      <SkeletonBox width="88%" height={12} style={{ marginTop: 6 }} />
+                    </View>
+                  </View>
+                  <View style={styles.selectedVenueBottom}>
+                    <SkeletonBox width={112} height={12} />
+                    <SkeletonBox width={74} height={12} />
+                  </View>
+                </SkeletonGroup>
               ) : selectedVenue ? (
                 <TouchableOpacity
                   style={[styles.selectedVenueCard, { borderColor: THEME.colors.primaryBorder }]}
@@ -2602,21 +2610,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     includeFontPadding: false
   },
-  venueLoadingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+  venueSkeletonCard: {
     backgroundColor: THEME.colors.card,
     borderWidth: 1,
     borderColor: THEME.colors.cardBorder,
     borderRadius: THEME.radius.lg,
-    padding: 16
-  },
-  venueLoadingText: {
-    fontFamily: THEME.typography.fonts.regular,
-    fontSize: 12,
-    color: THEME.colors.textSecondary,
-    includeFontPadding: false
+    padding: 14,
+    gap: 12
   },
   venueFallbackCard: {
     backgroundColor: THEME.colors.card,
