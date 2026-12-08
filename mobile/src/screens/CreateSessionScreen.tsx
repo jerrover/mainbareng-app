@@ -11,8 +11,10 @@ import {
   Pressable,
   Keyboard,
   KeyboardAvoidingView,
-  Platform
+  Platform,
+  BackHandler
 } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect, Polygon } from 'react-native-svg';
 import { THEME } from '../theme';
@@ -44,32 +46,64 @@ interface DayOption {
   dateStr: string;
 }
 
+const DAY_NAMES_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const MONTH_NAMES_SHORT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
+];
+const MONTH_NAMES_FULL = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+const WEEKDAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+function getDayOptionForOffset(offset: number): DayOption {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + offset);
+
+  const shortDay = offset === 0 ? 'Hari Ini' : offset === 1 ? 'Besok' : DAY_NAMES_SHORT[d.getDay()];
+  const dateNum = String(d.getDate());
+  const monthShort = MONTH_NAMES_SHORT[d.getMonth()];
+
+  return {
+    offset,
+    shortDay,
+    dateNum,
+    monthShort,
+    dateStr: `${dateNum} ${monthShort}`
+  };
+}
+
 function getDayOptions(): DayOption[] {
-  const options: DayOption[] = [];
-  const now = new Date();
-  const dayNames = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-  const monthNames = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-    'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'
-  ];
+  return [0, 1, 2].map(getDayOptionForOffset);
+}
 
-  for (let i = 0; i < 4; i++) {
-    const d = new Date(now);
-    d.setDate(d.getDate() + i);
+function getCalendarCells(monthAnchor: Date): Array<{ date: Date; offset: number; inMonth: boolean } | null> {
+  const year = monthAnchor.getFullYear();
+  const month = monthAnchor.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const mondayFirstOffset = (firstDay.getDay() + 6) % 7;
 
-    const shortDay = i === 0 ? 'Hari Ini' : i === 1 ? 'Besok' : dayNames[d.getDay()];
-    const dateNum = String(d.getDate());
-    const monthShort = monthNames[d.getMonth()];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const todayMs = today.getTime();
 
-    options.push({
-      offset: i,
-      shortDay,
-      dateNum,
-      monthShort,
-      dateStr: `${dateNum} ${monthShort}`
-    });
+  const cells: Array<{ date: Date; offset: number; inMonth: boolean } | null> = [];
+  for (let i = 0; i < mondayFirstOffset; i++) {
+    cells.push(null);
   }
-  return options;
+  for (let day = 1; day <= daysInMonth; day++) {
+    const cellDate = new Date(year, month, day);
+    cellDate.setHours(0, 0, 0, 0);
+    const offset = Math.round((cellDate.getTime() - todayMs) / 86_400_000);
+    cells.push({ date: cellDate, offset, inMonth: true });
+  }
+  while (cells.length % 7 !== 0) {
+    cells.push(null);
+  }
+  return cells;
 }
 
 const TIME_SLOTS = [
@@ -239,6 +273,23 @@ function ChevronRightIcon({ color, size = 16 }: { color: string; size?: number }
   );
 }
 
+function ChevronLeftIcon({ color, size = 16 }: { color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M15 18L9 12L15 6" stroke={color} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  );
+}
+
+function CalendarIcon({ color, size = 16 }: { color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect x="3" y="4" width="18" height="17" rx="2.5" stroke={color} strokeWidth={2} />
+      <Path d="M16 2V6M8 2V6M3 10H21" stroke={color} strokeWidth={2} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
 function ShieldIcon({ color, size = 15 }: { color: string; size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -304,8 +355,10 @@ function pickDefaultVenue(list: ApiVenue[], targetSport: string): ApiVenue | und
 
 export default function CreateSessionScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
+  const isFocused = useIsFocused();
   const { user } = useAuthStore();
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const costInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const sectionYRef = useRef<Record<string, number>>({});
   const focusedFieldRef = useRef<string | null>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -326,7 +379,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
 
   // Step 1: Info & Kuota State
   const [title, setTitle] = useState('');
-  const [sport, setSport] = useState<SportType>('Futsal');
+  const [sport, setSport] = useState<SportType | null>(null);
   const [quota, setQuota] = useState(10);
 
   // Step 2: Lokasi, Jadwal & Biaya State
@@ -334,6 +387,11 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const [isCustomVenue, setIsCustomVenue] = useState(false);
   const [customVenueName, setCustomVenueName] = useState('');
   const [selectedDayOffset, setSelectedDayOffset] = useState(0);
+  const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [calendarMonthDate, setCalendarMonthDate] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [selectedTime, setSelectedTime] = useState('19:00');
   const [customHour, setCustomHour] = useState('19');
   const [customMinute, setCustomMinute] = useState('00');
@@ -364,7 +422,16 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   });
 
   const dayOptions = useMemo(() => getDayOptions(), []);
-  const activeSportConfig = SPORT_CONFIGS[sport];
+  const selectedDayMeta = useMemo(() => getDayOptionForOffset(selectedDayOffset), [selectedDayOffset]);
+  const calendarCells = useMemo(() => getCalendarCells(calendarMonthDate), [calendarMonthDate]);
+  const isCurrentCalendarMonth = useMemo(() => {
+    const now = new Date();
+    return (
+      calendarMonthDate.getFullYear() === now.getFullYear() &&
+      calendarMonthDate.getMonth() === now.getMonth()
+    );
+  }, [calendarMonthDate]);
+  const activeSportConfig = sport ? SPORT_CONFIGS[sport] : SPORT_CONFIGS.Futsal;
 
   const scrollFieldIntoView = useCallback((fieldKey: string) => {
     const y = sectionYRef.current[fieldKey];
@@ -450,11 +517,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
       if (preId) {
         setSelectedVenueId(preId);
         setIsCustomVenue(false);
-      } else if (list.length > 0) {
-        const defaultVenue = pickDefaultVenue(list, sport);
-        if (defaultVenue) {
-          setSelectedVenueId((prev) => prev || defaultVenue.id);
-        }
       }
     } catch (err) {
       console.warn('[CreateSessionScreen] Gagal memuat venue:', err);
@@ -507,8 +569,11 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const resetForm = () => {
     setStep(1);
     setTitle('');
-    setSport('Futsal');
+    setSport(null);
     setQuota(10);
+    setSelectedVenueId(null);
+    setIsCustomVenue(false);
+    setCustomVenueName('');
     setSelectedDayOffset(0);
     setSelectedTime('19:00');
     setDurationHours(2);
@@ -516,13 +581,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     setMinCreditScore(70);
     setSelectedSkillLevels([]);
     setHostNotes('');
-    if (venuesList.length > 0) {
-      const defaultVenue = pickDefaultVenue(venuesList, 'Futsal');
-      if (defaultVenue) {
-        setSelectedVenueId(defaultVenue.id);
-        setIsCustomVenue(false);
-      }
-    }
   };
 
   // Quota stepper controls
@@ -542,19 +600,9 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const handleSelectSport = (newSport: SportType) => {
     setSport(newSport);
     setQuota(SPORT_CONFIGS[newSport].defaultQuota);
-
-    if (newSport === 'MLBB') {
-      setIsCustomVenue(true);
+    if (!route.params?.preselectedVenueId) {
       setSelectedVenueId(null);
-      if (!customVenueName.trim()) {
-        setCustomVenueName('Online · Discord / Room Custom');
-      }
-    } else {
-      const matchingVenue = pickDefaultVenue(venuesList, newSport);
-      if (matchingVenue) {
-        setIsCustomVenue(false);
-        setSelectedVenueId(matchingVenue.id);
-      }
+      setCostOverride(null);
     }
   };
 
@@ -565,7 +613,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     : undefined;
   const hourlyRate = selectedVenue?.rate_hourly_min ?? preselectedRate ?? 0;
   const suggestedTotalCost = isCustomVenue ? 0 : hourlyRate * durationHours;
-  const totalCost = costOverride ?? String(suggestedTotalCost);
+  const totalCost =
+    costOverride !== null
+      ? costOverride
+      : suggestedTotalCost > 0
+      ? suggestedTotalCost.toLocaleString('id-ID')
+      : '0';
   const costText = totalCost.trim();
   const hasValidCostFormat = /^(?:\d*|\d{1,3}(?:\.\d{3})+)$/.test(costText);
   const parsedCost = hasValidCostFormat ? Number(costText.replace(/\./g, '')) : NaN;
@@ -581,6 +634,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     return venuesList.filter((v) => {
       return (
         !venueFilterSportOnly ||
+        !sport ||
         sport === 'MLBB' ||
         v.supported_activities?.some((a) => a.toLowerCase().includes(sport.toLowerCase()))
       );
@@ -610,6 +664,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   const handleSelectVenue = (venue: ApiVenue) => {
     setSelectedVenueId(venue.id);
     setIsCustomVenue(false);
+    setCostOverride(null);
     setIsVenueSheetOpen(false);
   };
 
@@ -648,6 +703,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     if (step === 1) {
       if (!title.trim()) {
         showAlert('warning', 'Judul Wajib Diisi', 'Masukkan nama atau judul sesi mabar dulu.');
+        return;
+      }
+      if (!sport) {
+        showAlert('warning', 'Cabang Wajib Dipilih', 'Pilih cabang olahraga atau game terlebih dahulu.');
         return;
       }
       Keyboard.dismiss();
@@ -697,18 +756,91 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
     }
   };
 
-  const handlePrevStep = () => {
+  const hasUnsavedChanges = useMemo(
+    () =>
+      title.trim().length > 0 ||
+      sport !== null ||
+      selectedVenueId !== null ||
+      hostNotes.trim().length > 0 ||
+      costOverride !== null ||
+      (isCustomVenue && customVenueName.trim().length > 0) ||
+      selectedSkillLevels.length > 0 ||
+      selectedDayOffset !== 0 ||
+      durationHours !== 2,
+    [
+      title,
+      sport,
+      selectedVenueId,
+      hostNotes,
+      costOverride,
+      isCustomVenue,
+      customVenueName,
+      selectedSkillLevels.length,
+      selectedDayOffset,
+      durationHours
+    ]
+  );
+
+  const handleExitCreate = useCallback(() => {
+    Keyboard.dismiss();
+    focusedFieldRef.current = null;
+    if (hasUnsavedChanges) {
+      setAlertConfig({
+        visible: true,
+        type: 'warning',
+        title: 'Keluar dari Buat Sesi?',
+        message: 'Data yang sudah kamu isi tidak akan tersimpan dan harus diisi ulang nanti.',
+        primaryButtonText: 'Keluar',
+        secondaryButtonText: 'Lanjut Isi',
+        onConfirm: () => {
+          closeAlert();
+          resetForm();
+          navigation.navigate('Explore');
+        }
+      });
+      return;
+    }
+    navigation.navigate('Explore');
+  }, [hasUnsavedChanges, navigation]);
+
+  const handlePrevStep = useCallback(() => {
     Keyboard.dismiss();
     focusedFieldRef.current = null;
     if (step > 1) {
       setStep(step - 1);
     } else {
-      navigation.navigate('Explore');
+      handleExitCreate();
     }
-  };
+  }, [step, handleExitCreate]);
+
+  useEffect(() => {
+    if (!isFocused || Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (alertConfig.visible) {
+        closeAlert();
+        return true;
+      }
+      if (isCalendarOpen) {
+        setIsCalendarOpen(false);
+        return true;
+      }
+      if (isVenueSheetOpen) {
+        setIsVenueSheetOpen(false);
+        return true;
+      }
+      handlePrevStep();
+      return true;
+    });
+    return () => sub.remove();
+  }, [isFocused, alertConfig.visible, isCalendarOpen, isVenueSheetOpen, handlePrevStep]);
 
   // Publish session to Supabase live
   const handlePublishSession = async () => {
+    if (!sport) {
+      setStep(1);
+      showAlert('warning', 'Cabang Wajib Dipilih', 'Pilih cabang olahraga atau game terlebih dahulu.');
+      return;
+    }
     if (!user?.id) {
       showAlert(
         'warning',
@@ -756,6 +888,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         () => {
           closeAlert();
           resetForm();
+          navigation.navigate('MySessions');
           navigation.navigate('Lobby', {
             sessionId: newSession.id,
             sessionTitle: newSession.title
@@ -910,7 +1043,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 placeholder={
                   sport === 'MLBB'
                     ? 'Contoh: Push Rank Mythic 5-Man Malam'
-                    : `Contoh: ${sport} Santai Akhir Pekan`
+                    : `Contoh: ${sport ?? 'Futsal'} Santai Akhir Pekan`
                 }
                 maxLength={50}
                 returnKeyType="done"
@@ -963,6 +1096,14 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             <View style={styles.sectionDivider} />
 
             {/* Estimasi Jumlah Pemain (Hero Focal Card) */}
+            {!sport ? (
+              <View style={styles.sportEmptyCard}>
+                <Text style={styles.sportEmptyTitle}>Cabang Belum Dipilih</Text>
+                <Text style={styles.sportEmptySubtitle}>
+                  Pilih salah satu cabang di atas untuk menentukan jumlah pemain dan format tim.
+                </Text>
+              </View>
+            ) : (
             <BentoCard eyebrow="ESTIMASI JUMLAH PEMAIN" accentColor={THEME.colors.primary}>
               <View style={styles.quotaRow}>
                 <View>
@@ -1046,6 +1187,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 groups={quota % 2 === 0 ? 2 : 1}
               />
             </BentoCard>
+            )}
           </View>
         )}
 
@@ -1073,12 +1215,6 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                   activeOpacity={0.85}
                   onPress={() => {
                     setIsCustomVenue(false);
-                    if (!selectedVenueId && venuesList.length > 0) {
-                      const matching = pickDefaultVenue(venuesList, sport);
-                      if (matching) {
-                        setSelectedVenueId(matching.id);
-                      }
-                    }
                   }}
                 >
                   <MapPinIcon
@@ -1194,12 +1330,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     </View>
                   </View>
                 </TouchableOpacity>
-              ) : (
+              ) : venueLoadError ? (
                 <View style={styles.venueFallbackCard}>
                   <Text style={styles.venueFallbackText}>
-                    {venueLoadError
-                      ? 'Gagal memuat venue dari server.'
-                      : 'Belum ada venue dipilih.'}
+                    Gagal memuat venue dari server.
                   </Text>
                   <View style={styles.venueFallbackActions}>
                     <TouchableOpacity
@@ -1221,12 +1355,39 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     </TouchableOpacity>
                   </View>
                 </View>
+              ) : (
+                <TouchableOpacity
+                  style={styles.venueEmptyPickerCard}
+                  activeOpacity={0.85}
+                  onPress={() => setIsVenueSheetOpen(true)}
+                >
+                  <View style={styles.selectedVenueTop}>
+                    <View style={[styles.venuePinBadge, { backgroundColor: THEME.colors.cardElevated }]}>
+                      <MapPinIcon color={THEME.colors.textSecondary} size={16} />
+                    </View>
+                    <View style={styles.selectedVenueInfo}>
+                      <Text style={styles.selectedVenueName}>Pilih Venue Lapangan</Text>
+                      <Text style={styles.selectedVenueAddress} numberOfLines={1}>
+                        Tap untuk pilih venue rekanan atau ganti ke Lokasi Kustom
+                      </Text>
+                    </View>
+                    <View style={styles.changeVenuePill}>
+                      <Text style={[styles.changeVenueText, { color: THEME.colors.primary }]}>Pilih</Text>
+                      <ChevronRightIcon color={THEME.colors.primary} size={13} />
+                    </View>
+                  </View>
+                </TouchableOpacity>
               )}
             </View>
 
             {/* Jadwal: Hari & Tanggal */}
             <View style={styles.fieldSection}>
-              <Text style={styles.fieldEyebrow}>HARI & TANGGAL</Text>
+              <View style={styles.fieldHeader}>
+                <Text style={styles.fieldEyebrow}>HARI & TANGGAL</Text>
+                <Text style={[styles.timeValueText, { color: THEME.colors.primary }]}>
+                  {selectedDayMeta.shortDay} · {selectedDayMeta.dateStr}
+                </Text>
+              </View>
               <View style={styles.dayCardsRow}>
                 {dayOptions.map((d) => {
                   const active = selectedDayOffset === d.offset;
@@ -1259,6 +1420,44 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     </TouchableOpacity>
                   );
                 })}
+                <TouchableOpacity
+                  style={[
+                    styles.dayCard,
+                    selectedDayOffset >= 3 && {
+                      borderColor: THEME.colors.primary,
+                      backgroundColor: THEME.colors.primaryMuted
+                    }
+                  ]}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    const target = new Date();
+                    target.setDate(target.getDate() + selectedDayOffset);
+                    setCalendarMonthDate(new Date(target.getFullYear(), target.getMonth(), 1));
+                    setIsCalendarOpen(true);
+                  }}
+                >
+                  {selectedDayOffset >= 3 ? (
+                    <>
+                      <Text style={[styles.dayCardTop, { color: THEME.colors.primary }]} numberOfLines={1}>
+                        {selectedDayMeta.shortDay}
+                      </Text>
+                      <Text style={[styles.dayCardNum, { color: THEME.colors.text }]}>
+                        {selectedDayMeta.dateNum}
+                      </Text>
+                      <Text style={styles.dayCardMonth}>{selectedDayMeta.monthShort}</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.dayCardTop} numberOfLines={1}>
+                        Kalender
+                      </Text>
+                      <View style={styles.calendarCardIconWrap}>
+                        <CalendarIcon color={THEME.colors.primary} size={18} />
+                      </View>
+                      <Text style={styles.dayCardMonth}>Pilih Tgl</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -1431,30 +1630,65 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             >
               <View style={styles.fieldHeader}>
                 <Text style={styles.fieldEyebrow}>TOTAL BIAYA SEWA</Text>
-                <TouchableOpacity
-                  style={[
-                    styles.freeTogglePill,
-                    isFree && {
-                      backgroundColor: THEME.colors.successSoft,
-                      borderColor: THEME.colors.successBorder
-                    }
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => setCostOverride(isFree && suggestedTotalCost > 0 ? null : '0')}
-                >
-                  <Text
+                <View style={styles.costActionPills}>
+                  {costOverride !== null && suggestedTotalCost > 0 ? (
+                    <TouchableOpacity
+                      style={styles.freeTogglePill}
+                      activeOpacity={0.8}
+                      onPress={() => setCostOverride(null)}
+                    >
+                      <Text style={styles.freeToggleText}>Pakai Tarif Venue</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.freeTogglePill}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        scrollFieldIntoView('cost');
+                        costInputRef.current?.focus();
+                      }}
+                    >
+                      <Text style={styles.freeToggleText}>Edit</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
                     style={[
-                      styles.freeToggleText,
-                      isFree && { color: THEME.colors.success }
+                      styles.freeTogglePill,
+                      isFree && {
+                        backgroundColor: THEME.colors.successSoft,
+                        borderColor: THEME.colors.successBorder
+                      }
                     ]}
+                    activeOpacity={0.8}
+                    onPress={() => setCostOverride(isFree && suggestedTotalCost > 0 ? null : '0')}
                   >
-                    {isFree ? 'Gratis Aktif' : 'Set Gratis'}
-                  </Text>
-                </TouchableOpacity>
+                    <Text
+                      style={[
+                        styles.freeToggleText,
+                        isFree && { color: THEME.colors.success }
+                      ]}
+                    >
+                      {isFree ? 'Gratis Aktif' : 'Set Gratis'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
               <InputForm
+                inputRef={costInputRef}
                 value={totalCost}
-                onChangeText={setCostOverride}
+                onChangeText={(val) => {
+                  const digits = val.replace(/[^0-9]/g, '');
+                  if (digits === '') {
+                    setCostOverride('');
+                    return;
+                  }
+                  const numericVal = Number(digits);
+                  if (!isCustomVenue && hourlyRate > 0 && numericVal === suggestedTotalCost) {
+                    setCostOverride(null);
+                    return;
+                  }
+                  setCostOverride(numericVal.toLocaleString('id-ID'));
+                }}
                 keyboardType="numeric"
                 returnKeyType="done"
                 placeholder="200000"
@@ -1463,6 +1697,51 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 onBlur={() => handleFieldBlur('cost')}
                 onSubmitEditing={Keyboard.dismiss}
               />
+              <View style={styles.costReceiptCard}>
+                {!isCustomVenue && hourlyRate > 0 ? (
+                  <>
+                    <View style={styles.costReceiptRow}>
+                      <Text style={styles.costReceiptKey}>Tarif venue</Text>
+                      <Text style={styles.costReceiptVal}>
+                        IDR {hourlyRate.toLocaleString('id-ID')} / jam
+                      </Text>
+                    </View>
+                    <View style={styles.costReceiptRow}>
+                      <Text style={styles.costReceiptKey}>Durasi main</Text>
+                      <Text style={styles.costReceiptVal}>× {durationHours} jam</Text>
+                    </View>
+                    <View style={styles.costReceiptDivider} />
+                    <View style={styles.costReceiptRow}>
+                      <Text style={styles.costReceiptTotalKey}>
+                        {costOverride === null ? 'Total otomatis' : 'Rekomendasi tarif'}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.costReceiptTotalVal,
+                          costOverride === null && { color: THEME.colors.primary }
+                        ]}
+                      >
+                        IDR {suggestedTotalCost.toLocaleString('id-ID')}
+                      </Text>
+                    </View>
+                    {costOverride !== null && (
+                      <View style={styles.costReceiptRow}>
+                        <Text style={styles.costReceiptKey}>Status input</Text>
+                        <Text style={[styles.costReceiptVal, { color: THEME.colors.warning }]}>
+                          Diedit manual
+                        </Text>
+                      </View>
+                    )}
+                  </>
+                ) : (
+                  <View style={styles.costReceiptRow}>
+                    <Text style={styles.costReceiptKey}>Tarif venue</Text>
+                    <Text style={styles.costReceiptVal}>
+                      {isCustomVenue ? 'Lokasi kustom · Input manual' : 'Belum terdata · Input manual'}
+                    </Text>
+                  </View>
+                )}
+              </View>
             </View>
 
             {/* Estimasi Patungan Card */}
@@ -1616,9 +1895,9 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             <View style={styles.fieldSection}>
               <Text style={styles.fieldEyebrow}>PRATINJAU KARTU EXPLORE</Text>
               <BentoCard
-                eyebrow={`${sport.toUpperCase()} · ${quota} SLOT`}
+                eyebrow={`${(sport ?? 'MABAR').toUpperCase()} · ${quota} SLOT`}
                 title={title.trim() || 'Sesi Mabar Baru'}
-                subtitle={`${resolvedVenueName} · ${dayOptions[selectedDayOffset]?.dateStr} · ${selectedTime} WIB`}
+                subtitle={`${resolvedVenueName} · ${selectedDayMeta.dateStr} · ${selectedTime} WIB`}
                 accentColor={activeSportConfig.color}
                 priceLabel="EST. PATUNGAN"
                 priceValue={
@@ -1648,7 +1927,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
               <View style={styles.ledgerRow}>
                 <Text style={styles.ledgerKey}>Jadwal & Durasi</Text>
                 <Text style={styles.ledgerVal}>
-                  {dayOptions[selectedDayOffset]?.shortDay} ({dayOptions[selectedDayOffset]?.dateStr}), {selectedTime} WIB · {durationHours} Jam
+                  {selectedDayMeta.shortDay} ({selectedDayMeta.dateStr}), {selectedTime} WIB · {durationHours} Jam
                 </Text>
               </View>
               <View style={styles.ledgerRow}>
@@ -1893,6 +2172,109 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
           </Pressable>
         </Pressable>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Calendar Date Picker Modal */}
+      <Modal
+        visible={isCalendarOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIsCalendarOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setIsCalendarOpen(false)}>
+          <Pressable
+            style={[styles.calendarSheetContainer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Pilih Tanggal Main</Text>
+              <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setIsCalendarOpen(false)}>
+                <CloseIcon color={THEME.colors.text} size={15} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.calendarMonthHeader}>
+              <TouchableOpacity
+                style={[styles.calendarNavBtn, isCurrentCalendarMonth && styles.calendarNavBtnDisabled]}
+                disabled={isCurrentCalendarMonth}
+                activeOpacity={0.8}
+                onPress={() =>
+                  setCalendarMonthDate(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                  )
+                }
+              >
+                <ChevronLeftIcon
+                  color={isCurrentCalendarMonth ? THEME.colors.textMuted : THEME.colors.text}
+                  size={16}
+                />
+              </TouchableOpacity>
+              <Text style={styles.calendarMonthTitle}>
+                {MONTH_NAMES_FULL[calendarMonthDate.getMonth()]} {calendarMonthDate.getFullYear()}
+              </Text>
+              <TouchableOpacity
+                style={styles.calendarNavBtn}
+                activeOpacity={0.8}
+                onPress={() =>
+                  setCalendarMonthDate(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                  )
+                }
+              >
+                <ChevronRightIcon color={THEME.colors.text} size={16} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.calendarWeekRow}>
+              {WEEKDAY_HEADERS.map((wd) => (
+                <Text key={wd} style={styles.calendarWeekdayText}>
+                  {wd}
+                </Text>
+              ))}
+            </View>
+
+            <View style={styles.calendarGrid}>
+              {calendarCells.map((cell, idx) => {
+                if (!cell) {
+                  return <View key={`empty-${idx}`} style={styles.calendarDayCell} />;
+                }
+                const isPast = cell.offset < 0;
+                const isToday = cell.offset === 0;
+                const isSelected = cell.offset === selectedDayOffset;
+
+                return (
+                  <View key={cell.date.toISOString()} style={styles.calendarDayCell}>
+                    <TouchableOpacity
+                      style={[
+                        styles.calendarDayBtn,
+                        isToday && !isSelected && styles.calendarDayToday,
+                        isSelected && styles.calendarDaySelected,
+                        isPast && styles.calendarDayPast
+                      ]}
+                      disabled={isPast}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setSelectedDayOffset(cell.offset);
+                        setIsCalendarOpen(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.calendarDayText,
+                          isSelected && styles.calendarDayTextSelected,
+                          isPast && styles.calendarDayTextPast
+                        ]}
+                      >
+                        {cell.date.getDate()}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Custom Alert Modal */}
@@ -2914,5 +3296,179 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.colors.textOnPrimary,
     includeFontPadding: false
+  },
+  calendarCardIconWrap: {
+    height: 21,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  costActionPills: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6
+  },
+  sportEmptyCard: {
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: THEME.colors.border,
+    borderRadius: THEME.radius.lg,
+    padding: 18,
+    alignItems: 'center',
+    gap: 6
+  },
+  sportEmptyTitle: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13.5,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  sportEmptySubtitle: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 17,
+    includeFontPadding: false
+  },
+  venueEmptyPickerCard: {
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.lg,
+    padding: 14
+  },
+  costReceiptCard: {
+    marginTop: 8,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    borderRadius: THEME.radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 6
+  },
+  costReceiptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between'
+  },
+  costReceiptKey: {
+    fontFamily: THEME.typography.fonts.regular,
+    fontSize: 12,
+    color: THEME.colors.textSecondary,
+    includeFontPadding: false
+  },
+  costReceiptVal: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 12,
+    color: THEME.colors.text,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
+  },
+  costReceiptDivider: {
+    height: 1,
+    backgroundColor: THEME.colors.cardBorder,
+    marginVertical: 2
+  },
+  costReceiptTotalKey: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 12.5,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  costReceiptTotalVal: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 13,
+    color: THEME.colors.text,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
+  },
+  calendarSheetContainer: {
+    backgroundColor: THEME.colors.cardElevated,
+    borderTopLeftRadius: THEME.radius.xl,
+    borderTopRightRadius: THEME.radius.xl,
+    borderTopWidth: 1,
+    borderColor: THEME.colors.border,
+    paddingHorizontal: 18,
+    paddingTop: 10
+  },
+  calendarMonthHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14
+  },
+  calendarNavBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: THEME.colors.card,
+    borderWidth: 1,
+    borderColor: THEME.colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  calendarNavBtnDisabled: {
+    opacity: 0.35
+  },
+  calendarMonthTitle: {
+    fontFamily: THEME.typography.fonts.bold,
+    fontSize: 15,
+    color: THEME.colors.text,
+    includeFontPadding: false
+  },
+  calendarWeekRow: {
+    flexDirection: 'row',
+    marginBottom: 8
+  },
+  calendarWeekdayText: {
+    width: '14.2857%',
+    textAlign: 'center',
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 11,
+    color: THEME.colors.textMuted,
+    includeFontPadding: false
+  },
+  calendarGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    rowGap: 6
+  },
+  calendarDayCell: {
+    width: '14.2857%',
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  calendarDayBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  calendarDayToday: {
+    borderWidth: 1,
+    borderColor: THEME.colors.primaryBorder
+  },
+  calendarDaySelected: {
+    backgroundColor: THEME.colors.primary
+  },
+  calendarDayPast: {
+    opacity: 0.25
+  },
+  calendarDayText: {
+    fontFamily: THEME.typography.fonts.semiBold,
+    fontSize: 13,
+    color: THEME.colors.text,
+    fontVariant: ['tabular-nums'],
+    includeFontPadding: false
+  },
+  calendarDayTextSelected: {
+    fontFamily: THEME.typography.fonts.extraBold,
+    color: THEME.colors.textOnPrimary
+  },
+  calendarDayTextPast: {
+    color: THEME.colors.textMuted
   }
 });
