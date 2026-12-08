@@ -33,6 +33,7 @@ export interface InputFormProps {
   onSubmitEditing?: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  inputRef?: React.RefObject<React.ComponentRef<typeof TextInput> | null>;
 }
 
 export default function InputForm({
@@ -56,7 +57,8 @@ export default function InputForm({
   onBlur,
   onSubmitEditing,
   style,
-  testID
+  testID,
+  inputRef
 }: InputFormProps) {
   const [focused, setFocused] = useState(false);
   const hasError = Boolean(error);
@@ -90,6 +92,7 @@ export default function InputForm({
       >
         {leftIcon ? <Text style={styles.leftIcon}>{leftIcon}</Text> : null}
         <TextInput
+          ref={inputRef}
           testID={testID}
           style={[
             styles.input,
