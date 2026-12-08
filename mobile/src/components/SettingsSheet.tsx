@@ -171,7 +171,7 @@ export default function SettingsSheet({
                   {resetError ? <Text style={styles.errorText}>{resetError}</Text> : null}
                   {resetState === 'sent' ? (
                     <Text style={styles.savedText}>
-                      Tautan ubah kata sandi sudah dikirim ke email kamu.
+                      Tautan ubah kata sandi sudah dikirim ke email kamu. Cek kotak masuk atau folder spam kalau belum terlihat.
                     </Text>
                   ) : null}
                   <CustomButton

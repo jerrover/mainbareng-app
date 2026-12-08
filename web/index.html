@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mabar (MainBareng) - Cari Teman Main &amp; Gabung Sesi</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <meta name="description" content="Mabar bantu kamu cari jadwal main futsal, badminton, sampai mabar game bareng orang sekitar. Lengkap dengan pembagian tim otomatis, ajak teman satu tim, dan reputasi kehadiran." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-onyx: #0A0B0E;
+      --surface-card: #12141A;
+      --surface-elevated: #1A1D24;
+
+      --volt: #D5FF40;
+      --volt-light: #E4FF75;
+      --mint: #00F59B;
+
+      --text-primary: #FFFFFF;
+      --text-secondary: #C0C2B8;
+      --text-muted: #8A94A6;
+      --text-on-volt: #0A0B0E;
+
+      --border-card: rgba(192, 194, 184, 0.18);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.28);
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-bento: 24px 16px 16px 16px;
+
+      --font-sans: 'Sora', -apple-system, BlinkMacSystemFont, sans-serif;
+      --container-max: 1120px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg-onyx);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background-color: var(--bg-onyx);
+      min-height: 100vh;
+      line-height: 1.65;
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: inherit;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--volt);
+      outline-offset: 3px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding: 0 clamp(16px, 4vw, 28px);
+    }
+
+    /* =========================================================================
+       HEADER
+       ========================================================================= */
+    .topbar {
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 14px 0;
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(10, 11, 14, 0.92);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 18px;
+      letter-spacing: -0.4px;
+      flex-shrink: 0;
+    }
+
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px 6px 9px 9px;
+      background: var(--volt);
+      color: var(--text-on-volt);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: clamp(18px, 2.5vw, 28px);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .nav-links a:hover {
+      color: var(--text-primary);
+    }
+
+    /* =========================================================================
+       BUTTONS
+       ========================================================================= */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: 0.2px;
+      border-radius: var(--radius-md);
+      padding: 0 22px;
+      height: 48px;
+      white-space: nowrap;
+      transition: background-color 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--volt);
+      color: var(--text-on-volt);
+    }
+
+    .btn-primary:hover {
+      background: var(--volt-light);
+    }
+
+    .btn-secondary {
+      background: transparent;
+      color: var(--text-primary);
+      border: 1px solid var(--border-strong);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--text-primary);
+    }
+
+    .btn-sm {
+      height: 38px;
+      padding: 0 16px;
+      font-size: 13px;
+    }
+
+    /* =========================================================================
+       HERO (Proporsional 1 Layar / Above the Fold)
+       ========================================================================= */
+    .hero {
+      min-height: calc(100dvh - 67px);
+      display: flex;
+      align-items: center;
+      padding: clamp(28px, 4.5vh, 52px) 0;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+      gap: clamp(28px, 4vw, 56px);
+      align-items: center;
+    }
+
+    .hero-title {
+      font-size: clamp(30px, 4.2vw, 50px);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -1.2px;
+    }
+
+    .hero-desc {
+      margin-top: 16px;
+      font-size: clamp(14.5px, 1.3vw, 16px);
+      color: var(--text-secondary);
+      max-width: 500px;
+      line-height: 1.68;
+    }
+
+    .hero-actions {
+      margin-top: 26px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .category-line {
+      margin-top: 24px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    .category-line strong {
+      color: var(--text-secondary);
+      font-weight: 600;
+    }
+
+    .hero-visual {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* =========================================================================
+       SAMSUNG GALAXY ANDROID MOCKUP FRAME
+       ========================================================================= */
+    .galaxy-frame {
+      position: relative;
+      width: fit-content;
+      max-width: 100%;
+      padding: 8px;
+      border-radius: 26px;
+      background: linear-gradient(155deg, #323640 0%, #15181e 50%, #262a33 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow:
+        0 24px 60px rgba(0, 0, 0, 0.65),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    /* Samsung right-side volume + power buttons */
+    .galaxy-frame::after {
+      content: "";
+      position: absolute;
+      right: -3px;
+      top: 96px;
+      width: 3px;
+      height: 54px;
+      border-radius: 0 3px 3px 0;
+      background: #343944;
+      box-shadow: 0 74px 0 #343944;
+    }
+
+    .galaxy-screen {
+      position: relative;
+      border-radius: 19px;
+      overflow: hidden;
+      background: #0A0B0E;
+      border: 1px solid rgba(0, 0, 0, 0.85);
+      padding-top: 24px;
+    }
+
+    /* Punch-hole front camera inside dedicated top clearance */
+    .galaxy-camera {
+      position: absolute;
+      top: 7px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
+      height: 10px;
+      background: radial-gradient(circle at 38% 38%, #25345c 0%, #07090e 65%);
+      border-radius: 50%;
+      z-index: 3;
+      box-shadow:
+        0 0 0 2px #000000,
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      pointer-events: none;
+    }
+
+    .screen-shot {
+      width: auto;
+      max-width: 100%;
+      max-height: min(68dvh, 520px);
+      height: auto;
+      display: block;
+      object-fit: contain;
+    }
+
+    .galaxy-frame.compact {
+      padding: 6px;
+      border-radius: 20px;
+    }
+
+    .galaxy-frame.compact::after {
+      display: none;
+    }
+
+    .galaxy-frame.compact .galaxy-screen {
+      border-radius: 14px;
+      padding-top: 18px;
+    }
+
+    .galaxy-frame.compact .galaxy-camera {
+      top: 5px;
+      width: 7px;
+      height: 7px;
+      box-shadow: 0 0 0 1.5px #000000;
+    }
+
+    /* =========================================================================
+       FEATURE SHOWCASE WITH REAL APP SCREENS
+       ========================================================================= */
+    .showcase {
+      padding: clamp(52px, 7vw, 84px) 0;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .section-head {
+      max-width: 580px;
+      margin-bottom: clamp(36px, 5vw, 56px);
+    }
+
+    .section-head h2 {
+      font-size: clamp(24px, 3vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      line-height: 1.2;
+    }
+
+    .section-head p {
+      margin-top: 10px;
+      font-size: clamp(14px, 1.2vw, 15px);
+      color: var(--text-secondary);
+    }
+
+    .showcase-list {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(48px, 6vw, 76px);
+    }
+
+    .showcase-row {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+      gap: clamp(28px, 4.5vw, 56px);
+      align-items: center;
+    }
+
+    .showcase-row.reverse {
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    }
+
+    .showcase-row.reverse .showcase-media {
+      order: 2;
+    }
+
+    .showcase-row.reverse .showcase-copy {
+      order: 1;
+    }
+
+    .showcase-media {
+      background: var(--surface-card);
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-bento);
+      padding: clamp(18px, 2.5vw, 28px);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .showcase-media .galaxy-screen img {
+      width: auto;
+      max-width: 100%;
+      max-height: min(60dvh, 460px);
+      height: auto;
+      display: block;
+      object-fit: contain;
+    }
+
+    .showcase-media-pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      width: 100%;
+      justify-items: center;
+      align-items: center;
+    }
+
+    .showcase-media-pair .galaxy-screen img {
+      max-height: min(48dvh, 380px);
+    }
+
+    .showcase-copy h3 {
+      font-size: clamp(20px, 2.4vw, 27px);
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      line-height: 1.25;
+    }
+
+    .showcase-copy > p {
+      margin-top: 12px;
+      font-size: 15px;
+      color: var(--text-secondary);
+      line-height: 1.7;
+    }
+
+    .sub-points {
+      margin-top: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .sub-point h4 {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .sub-point p {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      margin-top: 3px;
+      line-height: 1.6;
+    }
+
+    /* =========================================================================
+       ADDITIONAL FEATURES
+       ========================================================================= */
+    .more-features {
+      padding: clamp(52px, 7vw, 80px) 0;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .more-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .more-item {
+      background: var(--surface-card);
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-bento);
+      padding: clamp(20px, 2.5vw, 26px);
+    }
+
+    .more-item h3 {
+      font-size: 16.5px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+    }
+
+    .more-item p {
+      margin-top: 8px;
+      font-size: 14px;
+      color: var(--text-secondary);
+      line-height: 1.65;
+    }
+
+    /* =========================================================================
+       DOWNLOAD APK
+       ========================================================================= */
+    .download-section {
+      padding: 16px 0 clamp(64px, 8vw, 96px);
+    }
+
+    .download-box {
+      background: var(--surface-card);
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-bento);
+      padding: clamp(24px, 4vw, 44px);
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+      gap: clamp(24px, 4vw, 40px);
+      align-items: center;
+    }
+
+    .download-box h2 {
+      font-size: clamp(22px, 3vw, 32px);
+      font-weight: 800;
+      letter-spacing: -0.7px;
+      line-height: 1.2;
+    }
+
+    .download-box p {
+      margin-top: 12px;
+      font-size: 15px;
+      color: var(--text-secondary);
+      max-width: 480px;
+      line-height: 1.7;
+    }
+
+    .download-cta-row {
+      margin-top: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .install-note {
+      margin-top: 14px;
+      font-size: 13px;
+      color: var(--text-muted);
+      line-height: 1.6;
+      max-width: 460px;
+    }
+
+    .qr-panel {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .qr-frame {
+      width: 148px;
+      height: 148px;
+      background: #FFFFFF;
+      border-radius: 12px;
+      padding: 10px;
+      display: grid;
+      place-items: center;
+    }
+
+    .qr-caption {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    /* =========================================================================
+       FOOTER
+       ========================================================================= */
+    footer {
+      border-top: 1px solid var(--border-subtle);
+      padding: 24px 0 36px;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    /* =========================================================================
+       NATIVE DIALOG
+       ========================================================================= */
+    dialog.apk-dialog {
+      margin: auto;
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-card);
+      border-radius: 20px;
+      padding: 24px;
+      max-width: 420px;
+      width: calc(100% - 32px);
+    }
+
+    dialog.apk-dialog::backdrop {
+      background: rgba(8, 11, 16, 0.8);
+    }
+
+    .dialog-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .dialog-close {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+      font-size: 16px;
+    }
+
+    /* =========================================================================
+       RESPONSIVE BREAKPOINTS (Tablet, Mobile, Small Mobile)
+       ========================================================================= */
+    @media (max-width: 900px) {
+      .hero {
+        min-height: auto;
+        padding: 36px 0 56px;
+      }
+
+      .hero-grid,
+      .showcase-row,
+      .showcase-row.reverse,
+      .download-box {
+        grid-template-columns: 1fr;
+        gap: 28px;
+      }
+
+      .showcase-row.reverse .showcase-media,
+      .showcase-row.reverse .showcase-copy {
+        order: unset;
+      }
+
+      .screen-shot {
+        max-height: 430px;
+      }
+
+      .showcase-media .galaxy-screen img {
+        max-height: 400px;
+      }
+
+      .qr-panel {
+        max-width: 320px;
+        width: 100%;
+        margin: 0 auto;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .nav-links {
+        display: none;
+      }
+
+      .more-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .hero-actions .btn,
+      .download-cta-row .btn {
+        width: 100%;
+      }
+
+      .screen-shot,
+      .showcase-media .galaxy-screen img {
+        max-height: 370px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#" class="brand">
+        <span class="brand-mark">M</span>
+        <span>Mabar</span>
+      </a>
+      <nav class="nav-links" aria-label="Navigasi">
+        <a href="#tampilan">Fitur</a>
+        <a href="#download">Download</a>
+      </nav>
+      <a href="#download" class="btn btn-primary btn-sm">Download APK</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <h1 class="hero-title">Cari teman main, tinggal gabung.</h1>
+          <p class="hero-desc">
+            Mabar bantu kamu cari jadwal main futsal, badminton, basket, sampai mabar game bareng orang sekitar.
+            Pilih sesi yang cocok, masuk ke slotnya, lalu langsung main tanpa ribet koordinasi di grup chat.
+          </p>
+          <div class="hero-actions">
+            <a href="https://github.com/jerrover/mainbareng-app/releases/latest/download/mabar.apk" class="btn btn-primary" download>Download Aplikasi</a>
+          </div>
+          <div class="category-line">
+            Kategori aktif: <strong>Futsal · Badminton · Mini Soccer · Basket · Valorant · MLBB</strong>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="galaxy-frame">
+            <div class="galaxy-screen">
+              <div class="galaxy-camera" aria-hidden="true"></div>
+              <img
+                src="./screens/explore.png"
+                alt="Tampilan layar Explore aplikasi Mabar yang menampilkan sesi Hampir Penuh dan jadwal Hari Ini"
+                class="screen-shot"
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAMPILAN & FITUR INTI DENGAN SCREENSHOT ASLI -->
+    <section class="showcase" id="tampilan">
+      <div class="container">
+        <div class="section-head">
+          <h2>Dari cari jadwal sampai turun ke lapangan, semua beres di dalam aplikasi.</h2>
+          <p>Tangkapan layar langsung dari aplikasi Mabar.</p>
+        </div>
+
+        <div class="showcase-list">
+          <!-- BLOK 1: EXPLORE -->
+          <div class="showcase-row">
+            <div class="showcase-media">
+              <div class="galaxy-frame">
+                <div class="galaxy-screen">
+                  <div class="galaxy-camera" aria-hidden="true"></div>
+                  <img
+                    src="./screens/explore.png"
+                    alt="Halaman Explore Mabar dengan daftar sesi Hampir Penuh dan jadwal Hari Ini"
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+            </div>
+            <div class="showcase-copy">
+              <h3>Cari sesi dadakan atau jadwal hari ini di sekitarmu</h3>
+              <p>
+                Halaman Explore langsung menyorot sesi yang hampir penuh dan butuh pemain secepatnya.
+                Filter cabang olahraga dan game di bagian atas memudahkan kamu menyaring jadwal yang pas.
+              </p>
+              <div class="sub-points">
+                <div class="sub-point">
+                  <h4>Sorotan Hampir Penuh</h4>
+                  <p>Sesi yang tinggal kurang 1 atau 2 pemain tampil paling depan lengkap dengan jam mulai, lokasi GOR, dan perkiraan patungan.</p>
+                </div>
+                <div class="sub-point">
+                  <h4>Olahraga &amp; Game di Satu Tempat</h4>
+                  <p>Mulai dari Futsal, Badminton, Basket, sampai mabar ranked MLBB dan Valorant bisa dicari dari satu halaman yang sama.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOK 2: LOBBY & RINCIAN SESI -->
+          <div class="showcase-row reverse">
+            <div class="showcase-media">
+              <div class="galaxy-frame">
+                <div class="galaxy-screen">
+                  <div class="galaxy-camera" aria-hidden="true"></div>
+                  <img
+                    src="./screens/lobby.png"
+                    alt="Halaman Lobby Mabar yang menampilkan daftar pemain, Tim A dan Tim B, OVR, serta patungan sesi"
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+            </div>
+            <div class="showcase-copy">
+              <h3>Lihat siapa yang ikut dan atur patungan di lobi</h3>
+              <p>
+                Masuk ke detail sesi untuk melihat profil peserta, nilai OVR, dan Credit Score masing-masing pemain
+                beserta tombol Maps langsung menuju lokasi lapangan.
+              </p>
+              <div class="sub-points">
+                <div class="sub-point">
+                  <h4>Pembagian Tim A &amp; Tim B</h4>
+                  <p>Peserta bisa dibagi otomatis ke Tim A dan Tim B secara seimbang supaya pertandingan tidak berat sebelah.</p>
+                </div>
+                <div class="sub-point">
+                  <h4>Patungan &amp; Bukti Bayar Terbuka</h4>
+                  <p>Biaya per orang langsung dihitung dari total sewa dibagi jumlah pemain, lengkap dengan fitur upload bukti bayar di lobi.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOK 3: BUAT SESI & KATALOG VENUE -->
+          <div class="showcase-row">
+            <div class="showcase-media">
+              <div class="showcase-media-pair">
+                <div class="galaxy-frame compact">
+                  <div class="galaxy-screen">
+                    <div class="galaxy-camera" aria-hidden="true"></div>
+                    <img
+                      src="./screens/create.png"
+                      alt="Halaman Buat Sesi Mabar dengan pilihan cabang, kuota slot, format tim seimbang, dan visibilitas lobi"
+                      loading="lazy"
+                    />
+                  </div>
+                </div>
+                <div class="galaxy-frame compact">
+                  <div class="galaxy-screen">
+                    <div class="galaxy-camera" aria-hidden="true"></div>
+                    <img
+                      src="./screens/venues.png"
+                      alt="Halaman Daftar Venue Mabar dengan filter area, fasilitas, dan tarif per jam"
+                      loading="lazy"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="showcase-copy">
+              <h3>Bikin jadwal sendiri dan pilih venue terverifikasi</h3>
+              <p>
+                Mau jadi host? Buat sesi baru dalam tiga langkah, atau langsung mulai dari daftar venue olahraga
+                yang sudah dilengkapi info fasilitas dan kisaran harga sewa per jam.
+              </p>
+              <div class="sub-points">
+                <div class="sub-point">
+                  <h4>Lobi Publik atau Privat</h4>
+                  <p>Buka sesi untuk semua pemain di sekitar, atau pakai mode Privat dengan kode room khusus untuk lingkaran teman sendiri.</p>
+                </div>
+                <div class="sub-point">
+                  <h4>Daftar Venue Lengkap</h4>
+                  <p>Cari lapangan Futsal, Badminton, sampai Basket terdekat beserta info parkir, kantin, ruang ganti, dan rating pengguna.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BLOK 4: PROFIL, RADAR STATISTIK & CREDIT SCORE -->
+          <div class="showcase-row reverse">
+            <div class="showcase-media">
+              <div class="galaxy-frame">
+                <div class="galaxy-screen">
+                  <div class="galaxy-camera" aria-hidden="true"></div>
+                  <img
+                    src="./screens/profile.png"
+                    alt="Halaman Profil Mabar dengan grafik radar Statistik Main, OVR Tier, dan Credit Score"
+                    loading="lazy"
+                  />
+                </div>
+              </div>
+            </div>
+            <div class="showcase-copy">
+              <h3>Statistik bermain dan reputasi kehadiran tercatat rapi</h3>
+              <p>
+                Mabar memisahkan kedisiplinan datang tepat waktu dari kemampuan bermain di lapangan,
+                lengkap dengan grafik radar lima aspek dari ulasan teman main.
+              </p>
+              <div class="sub-points">
+                <div class="sub-point">
+                  <h4>Grafik Radar &amp; OVR Tier</h4>
+                  <p>Nilai Teamwork, Fair Play, Reliability, Experience, dan Skill Fit dirangkum menjadi OVR Tier yang akurat.</p>
+                </div>
+                <div class="sub-point">
+                  <h4>Credit Score Anti-Mangkir</h4>
+                  <p>Datang tepat waktu menjaga skor tetap aman, sedangkan batal mendadak menurunkan skor dan membatasi akses sesi tertentu.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FITUR LAINNYA -->
+    <section class="more-features" id="fitur-lain">
+      <div class="container">
+        <div class="section-head">
+          <h2>Fitur pendukung lainnya</h2>
+          <p>Semua yang dibutuhkan host dan peserta supaya jadwal main berjalan lancar.</p>
+        </div>
+
+        <div class="more-grid">
+          <article class="more-item">
+            <h3>Sesi Saya &amp; Riwayat Main</h3>
+            <p>
+              Pantau semua jadwal mabar yang sudah kamu ikuti atau buat di satu tab khusus, lengkap dengan status slot yang sudah terkonfirmasi.
+            </p>
+          </article>
+
+          <article class="more-item">
+            <h3>Bagikan Undangan &amp; Maps</h3>
+            <p>
+              Kirim detail sesi langsung ke teman atau buka rute lokasi GOR dan lapangan di Maps lewat satu tombol di halaman lobi.
+            </p>
+          </article>
+
+          <article class="more-item">
+            <h3>Pengingat Sebelum Kick-Off</h3>
+            <p>
+              Dapatkan notifikasi pengingat check-in sebelum pertandingan dimulai supaya semua peserta datang tepat waktu.
+            </p>
+          </article>
+
+          <article class="more-item">
+            <h3>Ulasan &amp; Sportif Rating</h3>
+            <p>
+              Beri penilaian sportivitas dan kerjasama tim ke teman satu sesi setelah pertandingan selesai agar komunitas tetap nyaman.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- DOWNLOAD APK -->
+    <section class="download-section" id="download">
+      <div class="container">
+        <div class="download-box">
+          <div>
+            <h2>Mulai main bareng pakai Mabar</h2>
+            <p>
+              Download aplikasinya langsung ke HP Android kamu, atau scan QR code di samping kalau lagi buka halaman ini dari laptop.
+            </p>
+            <div class="download-cta-row">
+              <a href="https://github.com/jerrover/mainbareng-app/releases/latest/download/mabar.apk" class="btn btn-primary" download>Download APK</a>
+            </div>
+            <p class="install-note">
+              Kalau muncul peringatan saat instal, aktifkan izin "Install Unknown Apps" di pengaturan HP.
+            </p>
+          </div>
+
+          <aside class="qr-panel" aria-label="QR Code Download APK">
+            <div class="qr-frame">
+              <img src="./qr-mabar.svg" alt="QR Code untuk download Mabar APK" width="136" height="136" />
+            </div>
+            <div class="qr-caption">Scan dari kamera HP untuk langsung download file APK.</div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      Mabar (MainBareng) &copy; 2026
+    </div>
+  </footer>
+</body>
+</html>
