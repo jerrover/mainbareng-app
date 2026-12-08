@@ -27,8 +27,14 @@
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
-      ]
+      ],
+      "runtimeVersion": {
+        "policy": "appVersion"
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -56,6 +62,10 @@
         {
           "android": {
             "minSdkVersion": 24,
+            "buildArchs": [
+              "arm64-v8a",
+              "x86_64"
+            ],
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,
             "usesCleartextTraffic": false,
@@ -69,6 +79,9 @@
         "projectId": "2c27679b-39ff-41e9-a4e6-02f7a236d8fa"
       }
     },
-    "owner": "jerrovers-team"
+    "owner": "jerrovers-team",
+    "updates": {
+      "url": "https://u.expo.dev/2c27679b-39ff-41e9-a4e6-02f7a236d8fa"
+    }
   }
 }
