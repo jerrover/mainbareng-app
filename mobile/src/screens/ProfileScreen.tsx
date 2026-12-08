@@ -49,7 +49,7 @@ interface ActivityItem {
   inGameName: string | null;
 }
 
-const SPORT_OPTIONS = ['futsal', 'badminton', 'basket', 'mlbb'] as const;
+const SPORT_OPTIONS = ['futsal', 'badminton', 'basket', 'mlbb', 'valorant'] as const;
 const LEVEL_OPTIONS: Array<'Beginner' | 'Intermediate' | 'Advanced'> = [
   'Beginner',
   'Intermediate',
@@ -60,7 +60,8 @@ const ROLE_PRESETS: Record<string, string[]> = {
   futsal: ['Pivot', 'Anchor', 'Flank', 'Kiper'],
   badminton: ['Tunggal', 'Ganda Depan', 'Ganda Belakang'],
   basket: ['Guard', 'Forward', 'Center'],
-  mlbb: ['Roamer', 'Jungler', 'Mid', 'Gold', 'EXP']
+  mlbb: ['Roamer', 'Jungler', 'Mid', 'Gold', 'EXP'],
+  valorant: ['Duelist', 'Controller', 'Initiator', 'Sentinel', 'Flex']
 };
 
 function formatCreditReason(reason: string): string {
@@ -141,6 +142,19 @@ function SportWatermark({ activityType = '' }: { activityType?: string }) {
         <Line x1="32" y1="15" x2="32" y2="185" stroke={stroke} strokeWidth="1.5" />
         <Line x1="168" y1="15" x2="168" y2="185" stroke={stroke} strokeWidth="1.5" />
         <Line x1="15" y1="100" x2="185" y2="100" stroke={stroke} strokeWidth="1.5" strokeDasharray="4 4" />
+      </Svg>
+    );
+  }
+
+  if (act.includes('mlbb') || act.includes('valorant')) {
+    return (
+      <Svg width={120} height={120} viewBox="0 0 200 200" fill="none" style={styles.skillWatermark}>
+        <Circle cx="100" cy="100" r="68" stroke={stroke} strokeWidth="1.5" />
+        <Circle cx="100" cy="100" r="36" stroke={stroke} strokeWidth="1.5" strokeDasharray="4 4" />
+        <Line x1="100" y1="18" x2="100" y2="64" stroke={stroke} strokeWidth="1.5" />
+        <Line x1="100" y1="136" x2="100" y2="182" stroke={stroke} strokeWidth="1.5" />
+        <Line x1="18" y1="100" x2="64" y2="100" stroke={stroke} strokeWidth="1.5" />
+        <Line x1="136" y1="100" x2="182" y2="100" stroke={stroke} strokeWidth="1.5" />
       </Svg>
     );
   }
@@ -374,7 +388,10 @@ export default function ProfileScreen({ navigation }: Props) {
         activity_type: editSport,
         preferred_role: editRole.trim() || ROLE_PRESETS[editSport][0],
         skill_rating_level: editLevel,
-        in_game_name: editSport === 'mlbb' && editIgn.trim() ? editIgn.trim() : null
+        in_game_name:
+          (editSport === 'mlbb' || editSport === 'valorant') && editIgn.trim()
+            ? editIgn.trim()
+            : null
       });
       setIsActivitySheetOpen(false);
       await loadProfile();
@@ -1074,13 +1091,13 @@ export default function ProfileScreen({ navigation }: Props) {
                 showsVerticalScrollIndicator={false}
               >
                 <Text style={styles.sheetLabel}>CABANG OLAHRAGA</Text>
-                <View style={styles.sheetPillRow}>
+                <View style={styles.sheetPillWrap}>
                   {SPORT_OPTIONS.map((sp) => {
                     const active = editSport === sp;
                     return (
                       <TouchableOpacity
                         key={sp}
-                        style={[styles.sheetChip, active && styles.sheetChipActive]}
+                        style={[styles.sheetChipSmall, active && styles.sheetChipActive]}
                         onPress={() => {
                           setEditSport(sp);
                           setEditRole(ROLE_PRESETS[sp][0]);
@@ -1143,14 +1160,16 @@ export default function ProfileScreen({ navigation }: Props) {
                   />
                 </View>
 
-                {editSport === 'mlbb' && (
+                {(editSport === 'mlbb' || editSport === 'valorant') && (
                   <View onLayout={(e) => registerActivityFieldY('ign', e.nativeEvent.layout.y)}>
-                    <Text style={styles.sheetLabel}>NICKNAME IN-GAME (OPSIONAL)</Text>
+                    <Text style={styles.sheetLabel}>
+                      {editSport === 'valorant' ? 'RIOT ID IN-GAME (OPSIONAL)' : 'NICKNAME IN-GAME (OPSIONAL)'}
+                    </Text>
                     <TextInput
                       style={styles.sheetInput}
                       value={editIgn}
                       onChangeText={setEditIgn}
-                      placeholder="Contoh: Voskav#1234"
+                      placeholder={editSport === 'valorant' ? 'Contoh: TenZ#NA1' : 'Contoh: Voskav#1234'}
                       placeholderTextColor={THEME.colors.textMuted}
                       returnKeyType="done"
                       onFocus={() => handleActivityFieldFocus('ign')}
