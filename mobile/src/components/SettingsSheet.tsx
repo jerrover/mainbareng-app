@@ -14,6 +14,7 @@ import CustomButton from './CustomButton';
 import InputForm from './InputForm';
 import { api, API_BASE_URL } from '../services/api';
 import { supabase } from '../services/supabase';
+import { useProfileStore } from '../store/profileStore';
 
 export interface SettingsSheetProps {
   visible: boolean;
@@ -60,9 +61,10 @@ export default function SettingsSheet({
     setSaveState('saving');
     setSaveError(null);
     try {
-      await api.updateMyProfile({
+      const updatedProfile = await api.updateMyProfile({
         full_name: name.trim()
       });
+      useProfileStore.getState().syncFromApiProfile(updatedProfile);
       setSaveState('saved');
       onSavedProfile?.();
     } catch (err: any) {

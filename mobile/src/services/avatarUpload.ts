@@ -4,6 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { decode } from 'base64-arraybuffer';
 import { supabase } from './supabase';
 import { api } from './api';
+import { useProfileStore } from '../store/profileStore';
 
 export type AvatarPickSource = 'camera' | 'library';
 
@@ -94,11 +95,13 @@ export async function pickAndUploadAvatar(
   const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(filePath);
   const bustedUrl = `${urlData.publicUrl}?t=${Date.now()}`;
 
-  await api.updateMyProfile({ avatar_url: bustedUrl });
+  const updatedProfile = await api.updateMyProfile({ avatar_url: bustedUrl });
+  useProfileStore.getState().syncFromApiProfile(updatedProfile);
 
-  return { ok: true, avatarUrl: bustedUrl };
+  return { ok: true, avatarUrl: updatedProfile.avatar_url || bustedUrl };
 }
 
 export async function removeAvatar(): Promise<void> {
-  await api.updateMyProfile({ avatar_url: null });
+  const updatedProfile = await api.updateMyProfile({ avatar_url: null });
+  useProfileStore.getState().syncFromApiProfile(updatedProfile);
 }

@@ -9,6 +9,7 @@ import {
 import { THEME } from '../theme';
 import { MainTabParamList } from './types';
 import { useAuthStore } from '../store/authStore';
+import { useProfileStore } from '../store/profileStore';
 import { useReviewBadgeStore } from '../store/reviewBadgeStore';
 import { useChatUnreadStore } from '../store/chatUnreadStore';
 
@@ -103,15 +104,17 @@ function CenterActionButton({ onPress }: BottomTabBarButtonProps) {
 export default function TabNavigator() {
   const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
+  const fetchProfile = useProfileStore((s) => s.fetchProfile);
   const pendingReviewCount = useReviewBadgeStore((s) => s.pendingCount);
   const refreshPendingReviews = useReviewBadgeStore((s) => s.refreshPendingReviews);
   const totalUnreadChat = useChatUnreadStore((s) => s.totalUnread);
   const refreshChatUnread = useChatUnreadStore((s) => s.refreshChatUnread);
 
   useEffect(() => {
+    void fetchProfile(user);
     refreshPendingReviews(user?.id);
     refreshChatUnread(user?.id);
-  }, [user?.id, refreshPendingReviews, refreshChatUnread]);
+  }, [user, fetchProfile, refreshPendingReviews, refreshChatUnread]);
 
   // Safe area bottom inset untuk navbar Android (3 tombol / gesture pill)
   const safeBottom = Math.max(insets.bottom, 16);
