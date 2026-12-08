@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { THEME } from '../theme';
 import CustomButton from './CustomButton';
+import { useFocusedFieldAutoScroll, useKeyboardLift } from '../hooks/useKeyboardLift';
 import type {
   ApiReviewTarget,
   ReviewAttendance,
@@ -95,6 +96,13 @@ export default function RatingModal({
   onSubmit
 }: RatingModalProps) {
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const { keyboardHeight, androidLift, isKeyboardVisible, onContainerLayout } = useKeyboardLift(visible);
+  const { registerFieldY, handleFieldFocus, handleFieldBlur } = useFocusedFieldAutoScroll(
+    scrollRef,
+    keyboardHeight,
+    24
+  );
   const [draft, setDraft] = useState<Record<string, DraftEntry>>({});
 
   useEffect(() => {
@@ -160,8 +168,9 @@ export default function RatingModal({
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView
         testID="rating-overlay"
-        style={styles.overlay}
+        style={[styles.overlay, androidLift > 0 && { paddingBottom: androidLift }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        onLayout={onContainerLayout}
       >
         <View testID="rating-sheet" style={styles.sheet}>
           <View style={styles.dragHandle} />
@@ -219,8 +228,11 @@ export default function RatingModal({
             </View>
           ) : (
             <ScrollView
+              ref={scrollRef}
               style={styles.list}
               contentContainerStyle={styles.listContent}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               showsVerticalScrollIndicator={false}
             >
               {targets.map((target, index) => {
@@ -231,7 +243,11 @@ export default function RatingModal({
                 const slotNumber = String(index + 1).padStart(2, '0');
 
                 return (
-                  <View key={target.participant_id} style={styles.playerCard}>
+                  <View
+                    key={target.participant_id}
+                    style={styles.playerCard}
+                    onLayout={(e) => registerFieldY(target.participant_id, e.nativeEvent.layout.y)}
+                  >
                     <View style={[styles.topNotch, { backgroundColor: teamColor }]} />
                     <Text style={styles.ghostSlot} pointerEvents="none">
                       {slotNumber}
@@ -394,6 +410,8 @@ export default function RatingModal({
                             placeholderTextColor={THEME.colors.textMuted}
                             maxLength={420}
                             multiline
+                            onFocus={() => handleFieldFocus(target.participant_id)}
+                            onBlur={() => handleFieldBlur(target.participant_id)}
                           />
                         ) : (
                           <TouchableOpacity
@@ -412,29 +430,31 @@ export default function RatingModal({
           )}
           </View>
 
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
-            {!allRated && targets.length > 0 ? (
-              <Text style={styles.footerHint}>
-                Pilih sportivitas dan level main untuk peserta yang hadir.
-              </Text>
-            ) : null}
-            <CustomButton
-              label={
-                loading
-                  ? 'Memuat…'
-                  : targets.length > 0
-                  ? `Kirim Feedback (${ratedCount}/${targets.length})`
-                  : 'Tutup'
-              }
-              onPress={targets.length > 0 ? handleSubmit : onClose}
-              disabled={submitting || loading || (targets.length > 0 && !allRated)}
-              loading={submitting}
-              fullWidth
-              style={
-                !loading && targets.length > 0 && !allRated ? styles.submitMuted : undefined
-              }
-            />
-          </View>
+          {!isKeyboardVisible && (
+            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
+              {!allRated && targets.length > 0 ? (
+                <Text style={styles.footerHint}>
+                  Pilih sportivitas dan level main untuk peserta yang hadir.
+                </Text>
+              ) : null}
+              <CustomButton
+                label={
+                  loading
+                    ? 'Memuat…'
+                    : targets.length > 0
+                    ? `Kirim Feedback (${ratedCount}/${targets.length})`
+                    : 'Tutup'
+                }
+                onPress={targets.length > 0 ? handleSubmit : onClose}
+                disabled={submitting || loading || (targets.length > 0 && !allRated)}
+                loading={submitting}
+                fullWidth
+                style={
+                  !loading && targets.length > 0 && !allRated ? styles.submitMuted : undefined
+                }
+              />
+            </View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>

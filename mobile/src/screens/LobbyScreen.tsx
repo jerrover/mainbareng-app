@@ -48,6 +48,7 @@ import {
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
+import { useKeyboardLift } from '../hooks/useKeyboardLift';
 import { useReviewBadgeStore } from '../store/reviewBadgeStore';
 import { useChatUnreadStore } from '../store/chatUnreadStore';
 
@@ -133,6 +134,11 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const [isCancellingSession, setIsCancellingSession] = useState<boolean>(false);
   const [isCompletingSession, setIsCompletingSession] = useState<boolean>(false);
   const [isEditInfoOpen, setIsEditInfoOpen] = useState<boolean>(false);
+  const {
+    androidLift: editModalAndroidLift,
+    isKeyboardVisible: isEditModalKeyboardVisible,
+    onContainerLayout: onEditModalLayout
+  } = useKeyboardLift(isEditInfoOpen);
   const [editNotesInput, setEditNotesInput] = useState<string>('');
   const [editSkillLevels, setEditSkillLevels] = useState<string[]>([]);
   const [isSavingInfo, setIsSavingInfo] = useState<boolean>(false);
@@ -2494,8 +2500,12 @@ export default function LobbyScreen({ route, navigation }: Props) {
         }}
       >
         <KeyboardAvoidingView
-          style={styles.editModalKeyboardWrap}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={[
+            styles.editModalKeyboardWrap,
+            editModalAndroidLift > 0 && { paddingBottom: editModalAndroidLift }
+          ]}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          onLayout={onEditModalLayout}
         >
           <Pressable
             style={styles.editModalBackdrop}
@@ -2504,7 +2514,11 @@ export default function LobbyScreen({ route, navigation }: Props) {
             <Pressable
               style={[
                 styles.editModalSheet,
-                { paddingBottom: Math.max(insets.bottom + 18, 26) }
+                {
+                  paddingBottom: isEditModalKeyboardVisible
+                    ? 14
+                    : Math.max(insets.bottom + 18, 26)
+                }
               ]}
               onPress={(e) => e.stopPropagation()}
             >
@@ -2514,61 +2528,69 @@ export default function LobbyScreen({ route, navigation }: Props) {
                 Perubahan langsung terlihat oleh seluruh pemain di lobi.
               </Text>
 
-              <Text style={styles.editModalFieldLabel}>TARGET LEVEL</Text>
-              <View style={styles.editSkillChipRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.editSkillChip,
-                    editSkillLevels.length === 0 && styles.editSkillChipActive
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() => setEditSkillLevels([])}
-                >
-                  <Text
+              <ScrollView
+                style={styles.editModalScroll}
+                contentContainerStyle={styles.editModalScrollContent}
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                showsVerticalScrollIndicator={false}
+              >
+                <Text style={styles.editModalFieldLabel}>TARGET LEVEL</Text>
+                <View style={styles.editSkillChipRow}>
+                  <TouchableOpacity
                     style={[
-                      styles.editSkillChipText,
-                      editSkillLevels.length === 0 && styles.editSkillChipTextActive
+                      styles.editSkillChip,
+                      editSkillLevels.length === 0 && styles.editSkillChipActive
                     ]}
+                    activeOpacity={0.8}
+                    onPress={() => setEditSkillLevels([])}
                   >
-                    Semua Level
-                  </Text>
-                </TouchableOpacity>
-                {LOBBY_SKILL_OPTIONS.map((lvl) => {
-                  const active = editSkillLevels.includes(lvl);
-                  return (
-                    <TouchableOpacity
-                      key={lvl}
-                      style={[styles.editSkillChip, active && styles.editSkillChipActive]}
-                      activeOpacity={0.8}
-                      onPress={() => toggleEditSkillLevel(lvl)}
+                    <Text
+                      style={[
+                        styles.editSkillChipText,
+                        editSkillLevels.length === 0 && styles.editSkillChipTextActive
+                      ]}
                     >
-                      <Text
-                        style={[
-                          styles.editSkillChipText,
-                          active && styles.editSkillChipTextActive
-                        ]}
+                      Semua Level
+                    </Text>
+                  </TouchableOpacity>
+                  {LOBBY_SKILL_OPTIONS.map((lvl) => {
+                    const active = editSkillLevels.includes(lvl);
+                    return (
+                      <TouchableOpacity
+                        key={lvl}
+                        style={[styles.editSkillChip, active && styles.editSkillChipActive]}
+                        activeOpacity={0.8}
+                        onPress={() => toggleEditSkillLevel(lvl)}
                       >
-                        {lvl}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+                        <Text
+                          style={[
+                            styles.editSkillChipText,
+                            active && styles.editSkillChipTextActive
+                          ]}
+                        >
+                          {lvl}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
 
-              <View style={styles.editNotesHeader}>
-                <Text style={styles.editModalFieldLabel}>CATATAN HOST</Text>
-                <Text style={styles.editNotesCounter}>{editNotesInput.length}/500</Text>
-              </View>
-              <TextInput
-                style={styles.editNotesInput}
-                value={editNotesInput}
-                onChangeText={setEditNotesInput}
-                placeholder="Contoh: Lapang 2, bawa sepatu non-marking, info patungan kok..."
-                placeholderTextColor={THEME.colors.textMuted}
-                multiline
-                maxLength={500}
-                textAlignVertical="top"
-              />
+                <View style={styles.editNotesHeader}>
+                  <Text style={styles.editModalFieldLabel}>CATATAN HOST</Text>
+                  <Text style={styles.editNotesCounter}>{editNotesInput.length}/500</Text>
+                </View>
+                <TextInput
+                  style={styles.editNotesInput}
+                  value={editNotesInput}
+                  onChangeText={setEditNotesInput}
+                  placeholder="Contoh: Lapang 2, bawa sepatu non-marking, info patungan kok..."
+                  placeholderTextColor={THEME.colors.textMuted}
+                  multiline
+                  maxLength={500}
+                  textAlignVertical="top"
+                />
+              </ScrollView>
 
               <View style={styles.editModalActions}>
                 <TouchableOpacity
@@ -3623,6 +3645,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end'
   },
   editModalSheet: {
+    maxHeight: '90%',
     backgroundColor: THEME.colors.card,
     borderTopLeftRadius: THEME.radius.xl,
     borderTopRightRadius: THEME.radius.xl,
@@ -3631,6 +3654,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     gap: 10
+  },
+  editModalScroll: {
+    flexGrow: 0
+  },
+  editModalScrollContent: {
+    gap: 10,
+    paddingBottom: 4
   },
   editModalHandle: {
     width: 38,
