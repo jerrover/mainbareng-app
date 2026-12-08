@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,10 @@ import {
   ActivityIndicator,
   Modal,
   TextInput,
-  Pressable
+  Pressable,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect, Polygon } from 'react-native-svg';
@@ -301,6 +304,10 @@ function pickDefaultVenue(list: ApiVenue[], targetSport: string): ApiVenue | und
 export default function CreateSessionScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const { user } = useAuthStore();
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const sectionYRef = useRef<Record<string, number>>({});
+  const focusedFieldRef = useRef<string | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [step, setStep] = useState(1);
 
   // Live Venues State
@@ -353,6 +360,55 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
 
   const dayOptions = useMemo(() => getDayOptions(), []);
   const activeSportConfig = SPORT_CONFIGS[sport];
+
+  const scrollFieldIntoView = useCallback((fieldKey: string) => {
+    const y = sectionYRef.current[fieldKey];
+    if (typeof y !== 'number') return;
+    requestAnimationFrame(() => {
+      scrollViewRef.current?.scrollTo({
+        y: Math.max(0, y - 16),
+        animated: true
+      });
+    });
+  }, []);
+
+  const handleFieldFocus = useCallback(
+    (fieldKey: string) => {
+      focusedFieldRef.current = fieldKey;
+      scrollFieldIntoView(fieldKey);
+    },
+    [scrollFieldIntoView]
+  );
+
+  const handleFieldBlur = useCallback((fieldKey: string) => {
+    if (focusedFieldRef.current === fieldKey) {
+      focusedFieldRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+      const activeKey = focusedFieldRef.current;
+      if (activeKey) {
+        setTimeout(() => {
+          scrollFieldIntoView(activeKey);
+        }, 60);
+      }
+    });
+
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [scrollFieldIntoView]);
 
   const syncTimeSelection = (timeStr: string) => {
     const [h = '19', m = '00'] = timeStr.split(':');
@@ -589,6 +645,8 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         showAlert('warning', 'Judul Wajib Diisi', 'Masukkan nama atau judul sesi mabar dulu.');
         return;
       }
+      Keyboard.dismiss();
+      focusedFieldRef.current = null;
       setStep(2);
     } else if (step === 2) {
       if (isCustomVenue && !customVenueName.trim()) {
@@ -626,6 +684,8 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         showAlert('warning', 'Biaya Tidak Valid', 'Masukkan biaya dalam rupiah utuh, misalnya 75.000, atau gunakan Set Gratis.');
         return;
       }
+      Keyboard.dismiss();
+      focusedFieldRef.current = null;
       setStep(3);
     } else if (step === 3) {
       handlePublishSession();
@@ -633,6 +693,8 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
   };
 
   const handlePrevStep = () => {
+    Keyboard.dismiss();
+    focusedFieldRef.current = null;
     if (step > 1) {
       setStep(step - 1);
     } else {
@@ -803,20 +865,36 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         ))}
       </View>
 
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={[
-          styles.contentContainer,
-          { paddingBottom: Math.max(insets.bottom + 24, 36) }
-        ]}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        style={styles.flexContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        <ScrollView
+          ref={scrollViewRef}
+          style={styles.container}
+          contentContainerStyle={[
+            styles.contentContainer,
+            {
+              paddingBottom:
+                Platform.OS === 'android' && keyboardHeight > 0
+                  ? keyboardHeight + 32
+                  : Math.max(insets.bottom + 24, 36)
+            }
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
         {/* STEP 1: Info & Format */}
         {step === 1 && (
           <View style={styles.stepBody}>
             {/* Judul Sesi */}
-            <View style={styles.fieldSection}>
+            <View
+              style={styles.fieldSection}
+              onLayout={(e) => {
+                sectionYRef.current.title = e.nativeEvent.layout.y;
+              }}
+            >
               <View style={styles.fieldHeader}>
                 <Text style={styles.fieldEyebrow}>JUDUL SESI</Text>
                 <Text style={styles.charCounter}>{title.length} / 50</Text>
@@ -830,6 +908,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     : `Contoh: ${sport} Santai Akhir Pekan`
                 }
                 maxLength={50}
+                returnKeyType="done"
+                onFocus={() => handleFieldFocus('title')}
+                onBlur={() => handleFieldBlur('title')}
+                onSubmitEditing={Keyboard.dismiss}
               />
             </View>
 
@@ -966,7 +1048,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         {step === 2 && (
           <View style={styles.stepBody}>
             {/* Lokasi / Venue Selector (Mode Toggle + Compact Card / Custom Input) */}
-            <View style={styles.fieldSection}>
+            <View
+              style={styles.fieldSection}
+              onLayout={(e) => {
+                sectionYRef.current.customVenue = e.nativeEvent.layout.y;
+              }}
+            >
               <Text style={styles.fieldEyebrow}>LOKASI & VENUE</Text>
 
               <View style={styles.segmentedTrack}>
@@ -1037,6 +1124,10 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         ? 'Contoh: Online · Discord / Room Custom'
                         : 'Contoh: Lapangan RW 05 Meruya'
                     }
+                    returnKeyType="done"
+                    onFocus={() => handleFieldFocus('customVenue')}
+                    onBlur={() => handleFieldBlur('customVenue')}
+                    onSubmitEditing={Keyboard.dismiss}
                   />
                   {sport === 'MLBB' ? (
                     <View style={styles.quickCustomRow}>
@@ -1167,7 +1258,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             </View>
 
             {/* Jam Kickoff (Time-Aware) */}
-            <View style={styles.fieldSection}>
+            <View
+              style={styles.fieldSection}
+              onLayout={(e) => {
+                sectionYRef.current.customTime = e.nativeEvent.layout.y;
+              }}
+            >
               <View style={styles.fieldHeader}>
                 <Text style={styles.fieldEyebrow}>WAKTU MULAI</Text>
                 <Text style={[styles.timeValueText, { color: THEME.colors.primary }]}>
@@ -1226,9 +1322,13 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         setSelectedTime(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
                       }
                     }}
-                    onFocus={() => setTimeFieldFocused('hour')}
+                    onFocus={() => {
+                      setTimeFieldFocused('hour');
+                      handleFieldFocus('customTime');
+                    }}
                     onBlur={() => {
                       setTimeFieldFocused(null);
+                      handleFieldBlur('customTime');
                       const h = Math.min(23, Math.max(0, parseInt(customHour || '0', 10) || 0));
                       const m = Math.min(59, Math.max(0, parseInt(customMinute || '0', 10) || 0));
                       syncTimeSelection(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
@@ -1256,9 +1356,13 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                         setSelectedTime(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
                       }
                     }}
-                    onFocus={() => setTimeFieldFocused('minute')}
+                    onFocus={() => {
+                      setTimeFieldFocused('minute');
+                      handleFieldFocus('customTime');
+                    }}
                     onBlur={() => {
                       setTimeFieldFocused(null);
+                      handleFieldBlur('customTime');
                       const h = Math.min(23, Math.max(0, parseInt(customHour || '0', 10) || 0));
                       const m = Math.min(59, Math.max(0, parseInt(customMinute || '0', 10) || 0));
                       syncTimeSelection(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
@@ -1314,7 +1418,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             </View>
 
             {/* Total Biaya Sewa + Toggle Gratis */}
-            <View style={styles.fieldSection}>
+            <View
+              style={styles.fieldSection}
+              onLayout={(e) => {
+                sectionYRef.current.cost = e.nativeEvent.layout.y;
+              }}
+            >
               <View style={styles.fieldHeader}>
                 <Text style={styles.fieldEyebrow}>TOTAL BIAYA SEWA</Text>
                 <TouchableOpacity
@@ -1342,8 +1451,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 value={totalCost}
                 onChangeText={setCostOverride}
                 keyboardType="numeric"
+                returnKeyType="done"
                 placeholder="200000"
                 leftIcon="IDR"
+                onFocus={() => handleFieldFocus('cost')}
+                onBlur={() => handleFieldBlur('cost')}
+                onSubmitEditing={Keyboard.dismiss}
               />
             </View>
 
@@ -1468,7 +1581,12 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             </View>
 
             {/* Catatan Host (Opsional) */}
-            <View style={styles.fieldSection}>
+            <View
+              style={styles.fieldSection}
+              onLayout={(e) => {
+                sectionYRef.current.notes = e.nativeEvent.layout.y;
+              }}
+            >
               <View style={styles.fieldHeader}>
                 <Text style={styles.fieldEyebrow}>CATATAN HOST (OPSIONAL)</Text>
                 <Text style={styles.notesCounter}>{hostNotes.length}/500</Text>
@@ -1483,6 +1601,8 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                   multiline
                   maxLength={500}
                   textAlignVertical="top"
+                  onFocus={() => handleFieldFocus('notes')}
+                  onBlur={() => handleFieldBlur('notes')}
                 />
               </View>
             </View>
@@ -1545,25 +1665,28 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             </View>
           </View>
         )}
-      </ScrollView>
+        </ScrollView>
 
-      {/* Sticky Bottom CTA */}
-      <View style={[styles.footerBar, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
-        <CustomButton
-          label={
-            isSubmitting
-              ? 'Membuat Sesi...'
-              : step === 1
-              ? 'Lanjut · Lokasi & Biaya'
-              : step === 2
-              ? 'Lanjut · Konfirmasi'
-              : 'Buat & Publikasikan Sesi'
-          }
-          disabled={isSubmitting}
-          loading={isSubmitting}
-          onPress={handleNextStep}
-        />
-      </View>
+        {/* Sticky Bottom CTA (disembunyikan saat keyboard terbuka agar input & estimasi patungan leluasa terlihat) */}
+        {keyboardHeight === 0 && (
+          <View style={[styles.footerBar, { paddingBottom: Math.max(insets.bottom + 14, 24) }]}>
+            <CustomButton
+              label={
+                isSubmitting
+                  ? 'Membuat Sesi...'
+                  : step === 1
+                  ? 'Lanjut · Lokasi & Biaya'
+                  : step === 2
+                  ? 'Lanjut · Konfirmasi'
+                  : 'Buat & Publikasikan Sesi'
+              }
+              disabled={isSubmitting}
+              loading={isSubmitting}
+              onPress={handleNextStep}
+            />
+          </View>
+        )}
+      </KeyboardAvoidingView>
 
       {/* Venue Picker Bottom Sheet Modal */}
       <Modal
@@ -1572,7 +1695,11 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
         animationType="slide"
         onRequestClose={() => setIsVenueSheetOpen(false)}
       >
-        <Pressable style={styles.sheetBackdrop} onPress={() => setIsVenueSheetOpen(false)}>
+        <KeyboardAvoidingView
+          style={styles.flexContainer}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={styles.sheetBackdrop} onPress={() => setIsVenueSheetOpen(false)}>
           <Pressable
             style={[styles.sheetContainer, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}
             onPress={(e) => e.stopPropagation()}
@@ -1756,6 +1883,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
             </ScrollView>
           </Pressable>
         </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Custom Alert Modal */}
@@ -1781,6 +1909,9 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: THEME.colors.background
+  },
+  flexContainer: {
+    flex: 1
   },
   container: {
     flex: 1,

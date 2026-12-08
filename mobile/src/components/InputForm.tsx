@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   KeyboardTypeOptions,
+  ReturnKeyTypeOptions,
   StyleProp,
   StyleSheet,
   Text,
@@ -26,6 +27,10 @@ export interface InputFormProps {
   editable?: boolean;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   showCounter?: boolean;
+  returnKeyType?: ReturnKeyTypeOptions;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  onSubmitEditing?: () => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
@@ -46,6 +51,10 @@ export default function InputForm({
   editable = true,
   autoCapitalize = 'sentences',
   showCounter = false,
+  returnKeyType,
+  onFocus,
+  onBlur,
+  onSubmitEditing,
   style,
   testID
 }: InputFormProps) {
@@ -97,8 +106,16 @@ export default function InputForm({
           multiline={multiline}
           editable={editable}
           autoCapitalize={autoCapitalize}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          returnKeyType={returnKeyType}
+          onSubmitEditing={onSubmitEditing}
+          onFocus={() => {
+            setFocused(true);
+            onFocus?.();
+          }}
+          onBlur={() => {
+            setFocused(false);
+            onBlur?.();
+          }}
           selectionColor={THEME.colors.primary}
           cursorColor={THEME.colors.primary}
         />

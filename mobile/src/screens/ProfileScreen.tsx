@@ -21,6 +21,7 @@ import Svg, { Circle, Line, Path, Polyline, Rect } from 'react-native-svg';
 import { THEME } from '../theme';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { useAuthStore } from '../store/authStore';
+import { useProfileStore } from '../store/profileStore';
 import { supabase } from '../services/supabase';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import MainBarengLogo from '../components/MainBarengLogo';
@@ -33,16 +34,6 @@ type Props = CompositeScreenProps<
   BottomTabScreenProps<MainTabParamList, 'Profile'>,
   NativeStackScreenProps<RootStackParamList>
 >;
-
-interface UserProfileData {
-  fullName: string;
-  email: string;
-  avatarUrl: string | null;
-  phoneNumber: string;
-  creditScore: number;
-  totalSessions: number;
-  showUpRate: string;
-}
 
 interface ActivityItem {
   type: string;
@@ -163,7 +154,8 @@ export default function ProfileScreen({ navigation }: Props) {
   const { width: screenWidth } = useWindowDimensions();
   const radarWidth = Math.min(310, Math.max(250, screenWidth - 68));
   const { session, user, signOut } = useAuthStore();
-  const [profileData, setProfileData] = useState<UserProfileData | null>(null);
+  const profileData = useProfileStore((s) => s.profile);
+  const fetchProfile = useProfileStore((s) => s.fetchProfile);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -235,39 +227,14 @@ export default function ProfileScreen({ navigation }: Props) {
 
   const loadProfile = useCallback(async () => {
     if (!user) {
-      setProfileData(null);
       setActivities([]);
       return;
     }
 
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('full_name, email, avatar_url, phone_number, credit_score, total_sessions_completed, show_up_rate')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      if (error) {
-        console.warn('[ProfileScreen] Fetch profile error:', error.message);
-      }
-
-      const resolvedName =
-        data?.full_name ||
-        user.user_metadata?.full_name ||
-        user.email?.split('@')[0] ||
-        'Pemain Mabar';
-
       setAvatarImageFailed(false);
-      setProfileData({
-        fullName: resolvedName,
-        email: data?.email || user.email || '',
-        avatarUrl: data?.avatar_url || null,
-        phoneNumber: data?.phone_number || '',
-        creditScore: data?.credit_score ?? 100,
-        totalSessions: data?.total_sessions_completed ?? 0,
-        showUpRate: `${data?.show_up_rate ?? 100}%`
-      });
+      const resolvedProfile = await fetchProfile(user, { force: true });
 
       const { data: actData } = await supabase
         .from('user_activity_profiles')
@@ -299,7 +266,7 @@ export default function ProfileScreen({ navigation }: Props) {
         if (ovrRes) {
           setOvrProfile(ovrRes);
         } else {
-          const completed = data?.total_sessions_completed ?? 0;
+          const completed = resolvedProfile?.totalSessions ?? 0;
           const exp = Math.min(100, Math.round(30 + Math.sqrt(completed) * 15.65));
           setOvrProfile({
             ovr: 75,
@@ -310,7 +277,7 @@ export default function ProfileScreen({ navigation }: Props) {
             radar: [
               { key: 'teamwork', label: 'TMW', name: 'Teamwork', value: 75 },
               { key: 'fair_play', label: 'FRP', name: 'Fair Play', value: 80 },
-              { key: 'reliability', label: 'REL', name: 'Reliability', value: data?.credit_score ?? 100 },
+              { key: 'reliability', label: 'REL', name: 'Reliability', value: resolvedProfile?.creditScore ?? 100 },
               { key: 'experience', label: 'EXP', name: 'Experience', value: exp },
               { key: 'skill_fit', label: 'SKL', name: 'Skill Fit', value: 75 }
             ]
@@ -324,7 +291,11 @@ export default function ProfileScreen({ navigation }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, fetchProfile]);
+
+  useEffect(() => {
+    setAvatarImageFailed(false);
+  }, [profileData?.avatarUrl]);
 
   useEffect(() => {
     loadProfile();
@@ -421,7 +392,6 @@ export default function ProfileScreen({ navigation }: Props) {
       const res = await pickAndUploadAvatar(source, user.id);
       if (res.ok) {
         setAvatarImageFailed(false);
-        setProfileData((prev) => (prev ? { ...prev, avatarUrl: res.avatarUrl } : prev));
         showAlert('Foto Profil Diperbarui', 'Foto profil baru kamu berhasil disimpan.', 'success');
       } else if (!res.canceled) {
         if (res.permissionDenied && !res.canAskAgain) {
@@ -453,7 +423,6 @@ export default function ProfileScreen({ navigation }: Props) {
     try {
       await removeAvatar();
       setAvatarImageFailed(false);
-      setProfileData((prev) => (prev ? { ...prev, avatarUrl: null } : prev));
       showAlert('Foto Dihapus', 'Foto profil dikembalikan ke inisial nama.', 'info');
     } catch (err: any) {
       showAlert('Gagal Menghapus Foto', err?.message || 'Coba ulangi beberapa saat lagi.', 'error');
@@ -547,10 +516,14 @@ export default function ProfileScreen({ navigation }: Props) {
     );
   }
 
-  const name = profileData?.fullName || user.user_metadata?.full_name || 'Jeremy Marvel';
+  const name =
+    profileData?.fullName ||
+    user.user_metadata?.full_name ||
+    user.email?.split('@')[0] ||
+    'Pemain Mabar';
   const creditScore = profileData?.creditScore ?? 100;
   const totalSessions = profileData?.totalSessions ?? 0;
-  const showUpRate = profileData?.showUpRate ?? '100%';
+  const showUpRate = `${profileData?.showUpRate ?? 100}%`;
   const creditStatusText = creditScore >= 70 ? 'Aman' : 'Kena Jeda';
 
   return (
@@ -814,9 +787,6 @@ export default function ProfileScreen({ navigation }: Props) {
           initialName={profileData?.fullName || ''}
           email={profileData?.email}
           onClose={() => setIsSettingsOpen(false)}
-          onSavedProfile={() => {
-            loadProfile();
-          }}
           onSignOut={handleSignOut}
         />
 

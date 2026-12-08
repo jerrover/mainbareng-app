@@ -11,6 +11,7 @@ import {
   RefreshControl,
   Platform,
   Linking,
+  Image,
   useWindowDimensions
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -30,15 +31,10 @@ import {
 } from '../services/location';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
+import { useProfileStore } from '../store/profileStore';
 import { formatSessionPrice } from '../utils/sessionPricing';
 
 type Props = MainTabScreenProps<'Explore'>;
-
-interface UserProfileHeader {
-  fullName: string;
-  creditScore: number;
-  initials: string;
-}
 
 interface ParticipantSummary {
   count: number;
@@ -277,15 +273,25 @@ const CATEGORY_EMPTY_ICONS: Record<string, string> = {
 
 export default function ExploreScreen({ navigation }: Props) {
   const { user } = useAuthStore();
+  const userProfile = useProfileStore((s) => s.profile);
+  const fetchProfile = useProfileStore((s) => s.fetchProfile);
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
   const bentoCardWidth = (screenWidth - 40 - 10) / 2;
 
-  const [profile, setProfile] = useState<UserProfileHeader>({
-    fullName: 'Pemain Mabar',
-    creditScore: 100,
-    initials: 'PM'
-  });
+  const [avatarImageFailed, setAvatarImageFailed] = useState(false);
+
+  const headerName =
+    userProfile?.fullName ||
+    user?.user_metadata?.full_name ||
+    user?.email?.split('@')[0] ||
+    'Pemain Mabar';
+  const headerInitials = getInitials(headerName);
+  const headerAvatarUrl = userProfile?.avatarUrl || null;
+
+  useEffect(() => {
+    setAvatarImageFailed(false);
+  }, [headerAvatarUrl]);
 
   const [sessions, setSessions] = useState<ApiSession[]>([]);
   const [participantMap, setParticipantMap] = useState<Record<string, ParticipantSummary>>({});
@@ -339,45 +345,6 @@ export default function ExploreScreen({ navigation }: Props) {
     },
     []
   );
-
-  const loadUserProfile = useCallback(async () => {
-    if (!user) {
-      setProfile({ fullName: 'Pemain Mabar', creditScore: 100, initials: 'PM' });
-      return;
-    }
-
-    try {
-      const apiProf = await api.getMyProfile();
-      if (apiProf && apiProf.full_name) {
-        setProfile({
-          fullName: apiProf.full_name,
-          creditScore: apiProf.credit_score ?? 100,
-          initials: getInitials(apiProf.full_name)
-        });
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('full_name, credit_score')
-        .eq('id', user.id)
-        .maybeSingle();
-
-      const fallbackName =
-        data?.full_name ||
-        user.user_metadata?.full_name ||
-        user.email?.split('@')[0] ||
-        'Pemain Mabar';
-
-      setProfile({
-        fullName: fallbackName,
-        creditScore: (!error && data?.credit_score) ?? 100,
-        initials: getInitials(fallbackName)
-      });
-    } catch (err) {
-      console.warn('[ExploreScreen] Error loading profile:', err);
-    }
-  }, [user]);
 
   const hasLoadedOnceRef = useRef(false);
 
@@ -451,16 +418,17 @@ export default function ExploreScreen({ navigation }: Props) {
   }, []);
 
   useEffect(() => {
-    loadUserProfile();
+    void fetchProfile(user);
     fetchSessionsData();
-  }, [loadUserProfile, fetchSessionsData]);
+  }, [user, fetchProfile, fetchSessionsData]);
 
   useFocusEffect(
     useCallback(() => {
       if (hasLoadedOnceRef.current) {
+        void fetchProfile(user);
         fetchSessionsData(false, true);
       }
-    }, [fetchSessionsData])
+    }, [user, fetchProfile, fetchSessionsData])
   );
 
   useEffect(() => {
@@ -734,9 +702,24 @@ export default function ExploreScreen({ navigation }: Props) {
               />
             </TouchableOpacity>
 
-            <View style={styles.avatarCircle}>
-              <Text style={styles.avatarText}>{profile.initials}</Text>
-            </View>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => navigation.navigate('Profile')}
+              style={styles.avatarCircle}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              accessibilityRole="button"
+              accessibilityLabel="Buka profil saya"
+            >
+              {headerAvatarUrl && !avatarImageFailed ? (
+                <Image
+                  source={{ uri: headerAvatarUrl }}
+                  style={styles.avatarImage}
+                  onError={() => setAvatarImageFailed(true)}
+                />
+              ) : (
+                <Text style={styles.avatarText}>{headerInitials}</Text>
+              )}
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -812,7 +795,10 @@ export default function ExploreScreen({ navigation }: Props) {
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
-            onRefresh={() => fetchSessionsData(true)}
+            onRefresh={() => {
+              void fetchProfile(user, { force: true });
+              fetchSessionsData(true);
+            }}
             tintColor={THEME.colors.primary}
             colors={[THEME.colors.primary]}
           />
@@ -1355,7 +1341,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
-    justifyContent: 'center'
+    justifyContent: 'center',
+    overflow: 'hidden'
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%'
   },
   avatarText: {
     fontFamily: THEME.typography.fonts.extraBold,

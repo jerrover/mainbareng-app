@@ -9,7 +9,8 @@
     "seed": "tsx src/db/seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "jest --detectOpenHandles",
-    "test:browser": "tsx tests/webSmoke.ts"
+    "test:browser": "tsx tests/webSmoke.ts",
+    "test:e2e": "tsx tests/realE2E.ts"
   },
   "keywords": [],
   "author": "",

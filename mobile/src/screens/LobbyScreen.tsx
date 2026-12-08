@@ -47,6 +47,7 @@ import {
 } from '../services/receiptUpload';
 import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
+import { useProfileStore } from '../store/profileStore';
 import { useReviewBadgeStore } from '../store/reviewBadgeStore';
 import { useChatUnreadStore } from '../store/chatUnreadStore';
 
@@ -1325,7 +1326,10 @@ export default function LobbyScreen({ route, navigation }: Props) {
   const handleSendChatMessage = async (text: string) => {
     if (!currentSession?.id || !user?.id) return;
     const tempId = `temp-${Date.now()}`;
-    const myAvatar = participantsRef.current.find((p) => p.userId === user.id)?.avatarUrl || null;
+    const myAvatar =
+      participantsRef.current.find((p) => p.userId === user.id)?.avatarUrl ||
+      useProfileStore.getState().profile?.avatarUrl ||
+      null;
     const optimistic: ApiSessionMessage = {
       id: tempId,
       session_id: currentSession.id,
