@@ -37,8 +37,9 @@ backend/*.traineddata
 backend/scripts/*.jpg
 backend/scripts/*.csv
 
-# Local reports & academic drafts
+# Local reports, mockups & academic drafts
 reports/
+mockups/
 *.pdf
 *.docx
 
