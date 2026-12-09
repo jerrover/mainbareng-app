@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Svg, { Rect, Line, Circle, Path, Polyline } from 'react-native-svg';
 import { THEME } from '../theme';
-import { formatSessionPrice } from '../utils/sessionPricing';
+import { formatPriceK, formatSessionPrice } from '../utils/sessionPricing';
 
 export interface LobbyHeroHeaderProps {
   title: string;
@@ -126,10 +126,7 @@ export default function LobbyHeroHeader({
   const statusInfo = getStatusDisplay(status);
   const sportLabel = getActivityShortLabel(activityType);
   const { label: formattedCost } = formatSessionPrice(venueTotalCost, totalSlots);
-  const totalVenueFormatted =
-    venueTotalCost >= 1000 && venueTotalCost % 1000 === 0
-      ? `${Math.round(venueTotalCost / 1000)}k`
-      : venueTotalCost.toLocaleString('id-ID');
+  const totalVenueFormatted = formatPriceK(venueTotalCost);
 
   return (
     <View style={styles.wrapper}>
@@ -273,6 +270,9 @@ export default function LobbyHeroHeader({
 
           <View style={[styles.telemetryCell, styles.telemetryCellMiddle]}>
             <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
               style={[
                 styles.telemetryValue,
                 { color: venueTotalCost > 0 ? THEME.colors.primary : THEME.colors.success }
@@ -280,7 +280,7 @@ export default function LobbyHeroHeader({
             >
               {formattedCost}
             </Text>
-            <Text style={styles.telemetryLabel}>
+            <Text numberOfLines={1} style={styles.telemetryLabel}>
               {venueTotalCost > 0 ? `Per Org · ${totalVenueFormatted}` : 'Biaya Sewa'}
             </Text>
           </View>

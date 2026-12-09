@@ -17,7 +17,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect, Polygon } from 'react-native-svg';
 import { THEME } from '../theme';
-import { getCostPerPlayer } from '../utils/sessionPricing';
+import { formatPriceK, getCostPerPlayer } from '../utils/sessionPricing';
 import { MainTabScreenProps } from '../navigation/types';
 import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { BentoCard, CustomButton, InputForm, QuotaPips, SkeletonBox, SkeletonGroup } from '../components';
@@ -1366,7 +1366,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                       ]}
                     >
                       {selectedVenue.rate_hourly_min > 0
-                        ? `IDR ${selectedVenue.rate_hourly_min.toLocaleString('id-ID')}/jam`
+                        ? `${formatPriceK(selectedVenue.rate_hourly_min)}/jam`
                         : 'Tarif belum terdata'}
                     </Text>
                     <View style={styles.changeVenuePill}>
@@ -1737,7 +1737,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 keyboardType="numeric"
                 returnKeyType="done"
                 placeholder="200000"
-                leftIcon="IDR"
+                leftIcon="Rp"
                 onFocus={() => handleFieldFocus('cost')}
                 onBlur={() => handleFieldBlur('cost')}
                 onSubmitEditing={Keyboard.dismiss}
@@ -1748,7 +1748,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                     <View style={styles.costReceiptRow}>
                       <Text style={styles.costReceiptKey}>Tarif venue</Text>
                       <Text style={styles.costReceiptVal}>
-                        IDR {hourlyRate.toLocaleString('id-ID')} / jam
+                        {formatPriceK(hourlyRate)} / jam
                       </Text>
                     </View>
                     <View style={styles.costReceiptRow}>
@@ -1766,7 +1766,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                           costOverride === null && { color: THEME.colors.primary }
                         ]}
                       >
-                        IDR {suggestedTotalCost.toLocaleString('id-ID')}
+                        {formatPriceK(suggestedTotalCost)}
                       </Text>
                     </View>
                     {costOverride !== null && (
@@ -1795,13 +1795,13 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 <Text style={styles.patunganCalcLabel}>ESTIMASI PATUNGAN</Text>
                 <Text style={[styles.patunganCalcQuota, { color: THEME.colors.primary }]}>
                   {parsedCost > 0
-                    ? `IDR ${parsedCost.toLocaleString('id-ID')} ÷ ${quota} org`
+                    ? `${formatPriceK(parsedCost)} ÷ ${quota} org`
                     : `${quota} Pemain`}
                 </Text>
               </View>
               <View style={styles.patunganCalcPriceRow}>
                 <Text style={[styles.patunganCalcPrice, { color: THEME.colors.primary }]}>
-                  {isCostValid ? (isFree ? 'Gratis' : `IDR ${splitPerPerson.toLocaleString('id-ID')}`) : '—'}
+                  {isCostValid ? (isFree ? 'Gratis' : formatPriceK(splitPerPerson)) : '—'}
                 </Text>
                 {parsedCost > 0 && <Text style={styles.patunganCalcPerOrg}> / pemain</Text>}
               </View>
@@ -1946,7 +1946,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                 accentColor={activeSportConfig.color}
                 priceLabel="EST. PATUNGAN"
                 priceValue={
-                  parsedCost > 0 ? `IDR ${splitPerPerson.toLocaleString('id-ID')} / org` : 'Gratis'
+                  parsedCost > 0 ? `${formatPriceK(splitPerPerson)} / org` : 'Gratis'
                 }
               >
                 <QuotaPips
@@ -1988,7 +1988,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
               <View style={styles.ledgerRow}>
                 <Text style={styles.ledgerKey}>Total Sewa</Text>
                 <Text style={[styles.ledgerVal, { color: THEME.colors.primary }]}>
-                  {parsedCost > 0 ? `IDR ${parsedCost.toLocaleString('id-ID')}` : 'Gratis'}
+                  {parsedCost > 0 ? formatPriceK(parsedCost) : 'Gratis'}
                 </Text>
               </View>
             </View>
@@ -2200,7 +2200,7 @@ export default function CreateSessionScreen({ navigation, route }: Props) {
                           ]}
                         >
                           {v.rate_hourly_min > 0
-                            ? `IDR ${v.rate_hourly_min.toLocaleString('id-ID')}/jam`
+                            ? `${formatPriceK(v.rate_hourly_min)}/jam`
                             : 'Tarif belum terdata'}
                         </Text>
                       </View>

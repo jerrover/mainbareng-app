@@ -603,7 +603,12 @@ export default function MySessionsScreen({ navigation }: Props) {
           </View>
           <View style={styles.heroGridColRight}>
             <Text style={styles.heroGridLabel}>PATUNGAN</Text>
-            <Text style={[styles.heroGridValue, priceStr === 'Gratis' && { color: st.textHex }]}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              style={[styles.heroGridValue, priceStr === 'Gratis' && { color: st.textHex }]}
+            >
               {priceStr}
             </Text>
           </View>
