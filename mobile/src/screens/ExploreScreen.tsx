@@ -33,6 +33,7 @@ import { supabase } from '../services/supabase';
 import { useAuthStore } from '../store/authStore';
 import { useProfileStore } from '../store/profileStore';
 import { formatSessionPrice } from '../utils/sessionPricing';
+import { getFormatLabel } from '../utils/sessionFormat';
 
 type Props = MainTabScreenProps<'Explore'>;
 
@@ -84,18 +85,6 @@ function getSportLabel(activityType: string = ''): string {
   if (act.includes('mlbb')) return 'MLBB';
   if (act.includes('valorant')) return 'Valorant';
   return activityType ? activityType.charAt(0).toUpperCase() + activityType.slice(1) : 'Mabar';
-}
-
-function getFormatLabel(activityType: string = '', maxSlots: number = 10): string {
-  const act = activityType.toLowerCase();
-  if (act.includes('badminton')) return maxSlots <= 2 ? '1V1' : '2V2';
-  if (act.includes('basket')) return maxSlots <= 6 ? '3V3' : '5V5';
-  if (act.includes('mlbb') || act.includes('valorant')) return '5V5';
-  if (maxSlots >= 12) return '7V7';
-  if (maxSlots === 10) return '5V5';
-  if (maxSlots === 8) return '4V4';
-  if (maxSlots === 6) return '3V3';
-  return `${Math.max(1, Math.floor(maxSlots / 2))}V${Math.max(1, Math.floor(maxSlots / 2))}`;
 }
 
 function getSportTheme(activityType: string = ''): { hex: string; textHex: string } {

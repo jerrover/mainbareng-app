@@ -21,6 +21,7 @@ import { useChatUnreadStore } from '../store/chatUnreadStore';
 import { api, ApiSession } from '../services/api';
 import { syncSessionReminders } from '../services/notifications';
 import { formatSessionPrice } from '../utils/sessionPricing';
+import { getFormatLabel } from '../utils/sessionFormat';
 import { SkeletonBox, SkeletonGroup } from '../components/Skeleton';
 
 type Props = MainTabScreenProps<'MySessions'>;
@@ -156,18 +157,6 @@ function getSportLabel(activityType: string = '', category: string = ''): string
   if (act.includes('valorant')) return 'VALORANT';
   if (category === 'esports') return 'ESPORTS';
   return (activityType || 'MABAR').toUpperCase();
-}
-
-function getFormatLabel(activityType: string = '', maxSlots: number = 10): string {
-  const act = activityType.toLowerCase();
-  if (act.includes('badminton')) return maxSlots <= 2 ? '1V1' : '2V2';
-  if (act.includes('basket')) return maxSlots <= 6 ? '3V3' : '5V5';
-  if (act.includes('mlbb') || act.includes('valorant')) return '5V5';
-  if (maxSlots >= 12) return '7V7';
-  if (maxSlots === 10) return '5V5';
-  if (maxSlots === 8) return '4V4';
-  if (maxSlots === 6) return '3V3';
-  return `${Math.max(1, Math.floor(maxSlots / 2))}V${Math.max(1, Math.floor(maxSlots / 2))}`;
 }
 
 function getSportTheme(activityType: string = ''): {
