@@ -999,6 +999,9 @@ export default function ExploreScreen({ navigation }: Props) {
                               PATUNGAN
                             </Text>
                             <Text
+                              numberOfLines={1}
+                              adjustsFontSizeToFit
+                              minimumFontScale={0.8}
                               style={[
                                 styles.heroGridValue,
                                 { color: THEME.colors.textOnPrimary }
@@ -1253,7 +1256,7 @@ export default function ExploreScreen({ navigation }: Props) {
                         Gratis
                       </Text>
                     ) : (
-                      <Text style={styles.todayPriceNum}>{price.label}</Text>
+                      <Text numberOfLines={1} style={styles.todayPriceNum}>{price.label}</Text>
                     )}
                   </View>
                 </View>
@@ -1315,6 +1318,8 @@ export default function ExploreScreen({ navigation }: Props) {
                         </Text>
                         <Text
                           numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.8}
                           style={[
                             styles.bentoPrice,
                             price.isFree && { color: st.textHex }
