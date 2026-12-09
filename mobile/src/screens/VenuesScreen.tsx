@@ -25,6 +25,7 @@ import CustomAlertModal, { AlertType } from '../components/CustomAlertModal';
 import { SkeletonBox, SkeletonGroup } from '../components/Skeleton';
 import { api, ApiVenue } from '../services/api';
 import { supabase } from '../services/supabase';
+import { formatPriceK } from '../utils/sessionPricing';
 import {
   ALL_VENUE_AREAS,
   buildVenueAreaOptions,
@@ -45,8 +46,8 @@ const FACILITY_PREVIEW_COUNT = 3;
 
 function formatHourlyPrice(min: number, max: number): string | null {
   if (!min && !max) return null;
-  const price = `IDR ${min.toLocaleString('id-ID')}`;
-  return max > min ? `${price}–${max.toLocaleString('id-ID')}` : price;
+  const price = formatPriceK(min);
+  return max > min ? `${price}–${formatPriceK(max)}` : price;
 }
 
 function getSportLabel(activities: string[]): string {
