@@ -1,0 +1,60 @@
+name: Mobile OTA Update (EAS Update)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/src/**'
+      - 'mobile/App.tsx'
+      - 'mobile/index.js'
+      - 'mobile/assets/**'
+      - 'mobile/package.json'
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'Pesan rilis OTA update'
+        required: false
+        default: 'Manual OTA update'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eas-ota-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ota-update:
+    name: Publish EAS OTA Update
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./mobile
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Setup Expo & EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Publish OTA Update to Preview Channel
+        run: |
+          MSG="${{ github.event.inputs.message || github.event.head_commit.message }}"
+          eas update --branch preview --environment preview --platform android --message "$MSG" --non-interactive
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
