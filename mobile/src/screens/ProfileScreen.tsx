@@ -680,12 +680,12 @@ export default function ProfileScreen({ navigation }: Props) {
                     <Text style={styles.heroName} numberOfLines={1}>
                       {name}
                     </Text>
-                    <View style={styles.inlineStatus}>
-                      <CheckIcon color={THEME.colors.textSecondary} size={12} />
-                      <Text style={styles.inlineStatusText}>
-                        {ovrProfile?.is_calibrated ? 'Pemain Aktif' : 'Main 3x lagi'}
-                      </Text>
-                    </View>
+                    {ovrProfile?.is_calibrated ? (
+                      <View style={styles.inlineStatus}>
+                        <CheckIcon color={THEME.colors.textSecondary} size={12} />
+                        <Text style={styles.inlineStatusText}>Pemain Aktif</Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
 
@@ -698,7 +698,7 @@ export default function ProfileScreen({ navigation }: Props) {
                       `Overall Rating dihitung dari 5 aspek: Teamwork, Fair Play, Reliability, Experience, dan Skill Fit.${
                         ovrProfile?.is_calibrated
                           ? ' Profil kamu sudah terkalibrasi penuh.'
-                          : ' Main 3x lagi agar profil terkalibrasi penuh.'
+                          : ''
                       }`,
                       'info'
                     )

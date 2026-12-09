@@ -26,7 +26,7 @@ import PlayerCard from '../components/PlayerCard';
 import PlayerProfileSheet from '../components/PlayerProfileSheet';
 import LobbyHeroHeader from '../components/LobbyHeroHeader';
 import { SkeletonBox, SkeletonCircle, SkeletonGroup } from '../components/Skeleton';
-import { getCostPerPlayer } from '../utils/sessionPricing';
+import { formatPriceK, getCostPerPlayer } from '../utils/sessionPricing';
 import SessionChatView from '../components/SessionChatView';
 import StatusBadge from '../components/StatusBadge';
 import {
@@ -658,7 +658,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
     const matchTitle = currentSession?.title || routeSessionTitle || 'Sesi Mabar';
     const costLabel =
       venueTotalCost > 0
-        ? `Est. Patungan IDR ${fullTargetCostPerPlayer.toLocaleString('id-ID')} / org`
+        ? `Est. Patungan ${formatPriceK(fullTargetCostPerPlayer)} / org`
         : 'Gratis';
 
     showConfirm({
@@ -847,7 +847,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
       : '';
     const costText =
       fullTargetCostPerPlayer > 0
-        ? `Patungan: IDR ${fullTargetCostPerPlayer.toLocaleString('id-ID')} / orang`
+        ? `Patungan: ${formatPriceK(fullTargetCostPerPlayer)} / orang`
         : 'Patungan: Gratis';
     const slotText =
       emptySlotNumbers.length > 0
@@ -2095,7 +2095,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
                       <View style={styles.paymentTitleCol}>
                         <Text style={styles.paymentEyebrow}>PATUNGAN SESI</Text>
                         <Text style={styles.paymentAmount}>
-                          IDR {fullTargetCostPerPlayer.toLocaleString('id-ID')}
+                          {formatPriceK(fullTargetCostPerPlayer)}
                           <Text style={styles.paymentAmountUnit}> / orang</Text>
                         </Text>
                       </View>
@@ -2369,7 +2369,7 @@ export default function LobbyScreen({ route, navigation }: Props) {
             </Text>
             <Text style={styles.stickyJoinPrice}>
               {venueTotalCost > 0
-                ? `IDR ${fullTargetCostPerPlayer.toLocaleString('id-ID')}`
+                ? formatPriceK(fullTargetCostPerPlayer)
                 : 'Gratis'}
               {venueTotalCost > 0 ? (
                 <Text style={styles.stickyJoinPriceUnit}> / org</Text>
